@@ -1,0 +1,32 @@
+# نشر التطبيق تلقائياً على Firebase Hosting مع كل تحديث للفرع
+# يحتاج سراً واحداً في الريبو: FIREBASE_SERVICE_ACCOUNT (محتوى ملف JSON لحساب الخدمة)
+name: Deploy to Firebase Hosting
+on:
+  push:
+    branches: [main, claude/khorda-simplified-version-78pbha]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secret
+        id: secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT غير موجود في Secrets، تم تخطي النشر"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy
+        if: steps.secret.outputs.ok == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ma5zan-98b15
+          channelId: live
