@@ -2,3 +2,5 @@ node_modules/
 /www/
 /android/
 *.keystore
+*-debug.log
+.firebase/

@@ -1,0 +1,39 @@
+rules_version = '2';
+// قواعد أمان خردة لايت: شركة واحدة لكل مشروع Firebase.
+// - أول مستخدم ينشئ الشركة يصبح المدير.
+// - الأعضاء النشطون فقط يقرؤون ويضيفون، والمدير فقط يعدّل ويحذف ويدير المستخدمين.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function memberDoc() { return /databases/$(database)/documents/members/$(request.auth.uid); }
+    function isMember() { return signedIn() && exists(memberDoc()) && get(memberDoc()).data.active == true; }
+    function isAdmin() { return isMember() && get(memberDoc()).data.role == 'admin'; }
+    function companyDoc() { return /databases/$(database)/documents/meta/company; }
+    function founding() {
+      return signedIn() && !exists(companyDoc()) && existsAfter(companyDoc())
+        && getAfter(memberDoc()).data.role == 'admin';
+    }
+
+    match /meta/company {
+      allow read: if isMember();
+      allow create: if founding();
+      allow update: if isAdmin();
+    }
+
+    match /members/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAdmin() || (founding() && request.auth.uid == uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /{col}/{id} {
+      function dataCol() {
+        return col in ['warehouses', 'cashboxes', 'items', 'accounts', 'moves', 'expenses', 'vouchers', 'entries', 'transfers'];
+      }
+      allow read: if dataCol() && isMember();
+      // الإضافة لأي عضو (المخازن والخزائن الافتراضية تُنشأ مع الشركة)
+      allow create: if dataCol() && (isMember() || founding());
+      allow update, delete: if dataCol() && isAdmin();
+    }
+  }
+}
