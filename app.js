@@ -927,12 +927,7 @@ function khordaLite() {
           fonts += "@font-face{font-family:'Cairo';font-weight:" + w + ";src:url(" + data + ") format('woff2');unicode-range:" + range + ';}';
         }
       }
-      let rules = '';
-      for (const sh of document.styleSheets) {
-        let list; try { list = sh.cssRules; } catch (e) { continue; }
-        for (const r of list) if (r.selectorText && /\.pd/.test(r.selectorText)) rules += r.cssText;
-      }
-      this._pdfCss = fonts + '*{box-sizing:border-box}' + rules;
+      this._pdfCss = fonts;
       return this._pdfCss;
     },
     async newJsPdf() {
@@ -967,6 +962,21 @@ function khordaLite() {
       }
       cuts.push(H);
       const clone = el.cloneNode(true);
+      // ننسخ التنسيق المحسوب لكل عنصر داخله مباشرة، لأن بعض المتصفحات تتجاهل ملف التنسيق داخل الصورة
+      const PROPS = ['display', 'box-sizing', 'width', 'min-width', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+        'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top', 'border-right', 'border-bottom', 'border-left',
+        'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius',
+        'background-color', 'background-image', 'color', 'font-family', 'font-size', 'font-weight', 'line-height', 'text-align',
+        'direction', 'white-space', 'vertical-align', 'flex-grow', 'flex-shrink', 'flex-basis', 'flex-direction', 'flex-wrap',
+        'row-gap', 'column-gap', 'align-items', 'justify-content', 'opacity', 'overflow', 'border-collapse', 'height'];
+      const src = [el, ...el.querySelectorAll('*')], dst = [clone, ...clone.querySelectorAll('*')];
+      src.forEach((o, i) => {
+        const cs = getComputedStyle(o);
+        dst[i].setAttribute('style', PROPS
+          .map(k => k + ':' + cs.getPropertyValue(k)).join(';'));
+        dst[i].removeAttribute('class');
+      });
+      clone.style.width = W + 'px';
       for (const img of clone.querySelectorAll('img')) img.setAttribute('src', await this.toDataUrl(img.getAttribute('src')));
       const css = (await this.pdfCss()).replace(/&/g, '&amp;').replace(/</g, '&lt;');
       const body = new XMLSerializer().serializeToString(clone);
@@ -977,6 +987,8 @@ function khordaLite() {
       await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('svg')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
       if (img.decode) await img.decode().catch(() => {});
       await new Promise(r => setTimeout(r, 60));
+      const hd0 = el.querySelector('.pd-head');
+      const headMid = hd0 ? (hd0.getBoundingClientRect().top - top0 + hd0.offsetHeight / 2) : 0;
       const pdf = await this.newJsPdf();
       const blank = pdf.internal.getNumberOfPages();
       for (let i = 0; i < cuts.length - 1; i++) {
@@ -987,6 +999,11 @@ function khordaLite() {
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
         if (ph) ctx.drawImage(img, 0, ph.ht * S, W * S, hd * S, 0, 0, W * S, hd * S);
         ctx.drawImage(img, 0, y * S, W * S, (h - hd) * S, 0, hd * S, W * S, (h - hd) * S);
+        if (i === 0 && headMid) {
+          // تأكد أن الرأس البرتقالي ظهر فعلاً، وإلا نستخدم الطريقة البديلة
+          const px = ctx.getImageData(Math.round(W * S * 0.05), Math.round(headMid * S), 1, 1).data;
+          if (!(px[0] > 180 && px[2] < 120 && px[0] - px[2] > 100)) throw new Error('render check failed');
+        }
         const data = c.toDataURL('image/jpeg', 0.92); // يرمي خطأ لو المتصفح منع القراءة ← نستخدم البديل
         pdf.addPage('a4', 'portrait');
         pdf.addImage(data, 'JPEG', M.x, M.t, pageW, h * pageW / W);
