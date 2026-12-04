@@ -125,7 +125,7 @@
         <div class="stat st-mut"><div class="v" x-text="fmt(todayStats.exp)"></div><div class="l">مصروفات اليوم</div></div>
       </div>
 
-      <div class="row between"><h2 class="sec">المخزون</h2>
+      <div class="row between"><h2 class="sec">المخزون <button class="btn sm dark" style="margin-inline-start:6px" @click="tab = 'inventory'"><i class="fa-solid fa-clipboard-list"></i> جرد</button></h2>
         <select class="inp sm" style="width:auto" x-show="multiWh" x-model="stockWh">
           <option value="">كل المخازن</option>
           <template x-for="w in data.warehouses" :key="w.id"><option :value="w.id" x-text="w.name"></option></template>
@@ -214,6 +214,7 @@
     <section x-show="tab === 'accounts'">
       <div class="row between"><h2 class="sec" style="margin-top:4px">الحسابات</h2>
         <div class="row">
+          <button class="ibtn" @click="printAccounts()" title="طباعة الأرصدة"><i class="fa-solid fa-print"></i></button>
           <button class="btn sm dark" x-show="isAdmin" @click="openPayroll()"><i class="fa-solid fa-money-check-dollar"></i> رواتب</button>
           <button class="btn sm pri" @click="newAccount(accFilter.kind || 'مورد')"><i class="fa-solid fa-plus"></i> حساب</button>
         </div>
@@ -316,7 +317,8 @@
           <div><label class="lbl">إلى</label><input type="date" class="inp sm" x-model="expFilter.to"></div>
         </div>
       </div>
-      <div class="stat st-exp mt row between" style="text-align:right"><div class="l" x-text="filteredExpenses.length + ' مصروف'"></div><div class="v" x-text="fmt(sum(filteredExpenses))"></div></div>
+      <div class="stat st-exp mt row between" style="text-align:right"><div class="l" x-text="filteredExpenses.length + ' مصروف'"></div>
+        <div class="row"><span class="v" x-text="fmt(sum(filteredExpenses))"></span><button class="ibtn" @click="printExpenses()" title="طباعة"><i class="fa-solid fa-print"></i></button></div></div>
       <div class="mt"></div>
       <template x-for="e in filteredExpenses" :key="e.id">
         <div class="li" :class="e.auto ? 'auto' : 'exp'">
@@ -344,6 +346,7 @@
     <!-- ===== المزيد ===== -->
     <section x-show="tab === 'more'">
       <h2 class="sec" style="margin-top:4px">المزيد</h2>
+      <button class="menu-item" @click="tab = 'inventory'"><span class="ic"><i class="fa-solid fa-clipboard-list"></i></span> جرد الأصناف</button>
       <button class="menu-item" @click="tab = 'reports'"><span class="ic"><i class="fa-solid fa-chart-column"></i></span> التقارير</button>
       <button class="menu-item" @click="tab = 'items'"><span class="ic"><i class="fa-solid fa-boxes-stacked"></i></span> الأصناف والعبوات <span class="grow"></span><span class="chip c-mut" x-text="data.items.length"></span></button>
       <button class="menu-item" @click="tab = 'warehouses'"><span class="ic"><i class="fa-solid fa-warehouse"></i></span> المخازن <span class="grow"></span><span class="chip c-mut" x-text="data.warehouses.length"></span></button>
@@ -402,9 +405,47 @@
       </template>
     </section>
 
+    <!-- ===== الجرد ===== -->
+    <section x-show="tab === 'inventory'">
+      <div class="row between"><h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'home'"><i class="fa-solid fa-arrow-right"></i></button> جرد الأصناف</h2>
+        <div class="row">
+          <button class="btn sm" @click="printInventory()"><i class="fa-solid fa-print"></i> طباعة</button>
+          <button class="btn sm wa" @click="waInventory()"><i class="fa-brands fa-whatsapp"></i></button>
+        </div>
+      </div>
+      <div class="card stack">
+        <div class="grid2">
+          <div><label class="lbl">المخزن</label>
+            <select class="inp sm" x-model="inv.wh"><option value="">كل المخازن</option><template x-for="w in data.warehouses" :key="w.id"><option :value="w.id" x-text="w.name"></option></template></select></div>
+          <div><label class="lbl">الصنف</label>
+            <select class="inp sm" x-model="inv.item"><option value="">كل الأصناف</option><template x-for="i in data.items.slice().sort((a,b) => a.name.localeCompare(b.name, 'ar'))" :key="i.id"><option :value="i.id" x-text="i.name"></option></template></select></div>
+          <div><label class="lbl">حتى تاريخ</label><input type="date" class="inp sm" x-model="inv.upto"></div>
+          <div><label class="lbl">بحث</label><input class="inp sm" x-model="inv.q" placeholder="اسم الصنف"></div>
+        </div>
+        <label class="row small b"><input type="checkbox" x-model="inv.hideZero"> إخفاء الأصناف التي رصيدها صفر</label>
+      </div>
+      <div class="grid2 mt">
+        <div class="stat st-out"><div class="v" x-text="invTable.length"></div><div class="l">عدد الأصناف</div></div>
+        <div class="stat st-in"><div class="v" x-text="fmt(sum(invTable, 'total'))"></div><div class="l">إجمالي الكمية</div></div>
+      </div>
+      <div class="card mt" style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>الصنف</th><template x-for="w in (invWhs.length > 1 ? invWhs : [])" :key="w.id"><th class="num" x-text="w.name"></th></template><th class="num">الكمية</th><th class="num">العبوات</th></tr></thead>
+          <tbody><template x-for="r in invTable" :key="r.id">
+            <tr><td class="b" x-text="r.name"></td>
+              <template x-for="p in (invWhs.length > 1 ? r.per : [])" :key="p.wh"><td class="num" x-text="fmt(p.qty)"></td></template>
+              <td class="num b" :class="r.total < 0 && 'rose'" x-text="fmt(r.total) + ' ' + r.unit"></td>
+              <td class="num small" x-text="invPackText(r)"></td></tr>
+          </template></tbody>
+        </table>
+        <div class="empty" x-show="!invTable.length">لا توجد أصناف بهذا الفلتر</div>
+      </div>
+    </section>
+
     <!-- ===== التقارير ===== -->
     <section x-show="tab === 'reports'">
-      <h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> التقارير</h2>
+      <div class="row between"><h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> التقارير</h2>
+        <button class="btn sm" @click="printReport()"><i class="fa-solid fa-print"></i> طباعة</button></div>
       <div class="card grid2">
         <div><label class="lbl">من</label><input type="date" class="inp sm" x-model="rep.from"></div>
         <div><label class="lbl">إلى</label><input type="date" class="inp sm" x-model="rep.to"></div>
@@ -455,7 +496,11 @@
         <table class="tbl"><tbody><template x-for="r in report.byWorker" :key="r.name"><tr><td><span x-text="r.name"></span> <span class="tiny muted" x-text="r.kind"></span></td><td class="num rose" x-text="fmt(r.v)"></td></tr></template></tbody></table>
         <div class="empty" x-show="!report.byWorker.length">لا يوجد</div>
       </div>
-      <button class="btn dark full mt" @click="exportExcel()"><i class="fa-solid fa-file-excel"></i> تصدير كل البيانات Excel</button>
+      <div class="grid3 mt">
+        <button class="btn pri" @click="printReport()"><i class="fa-solid fa-print"></i> طباعة</button>
+        <button class="btn wa" @click="waReport()"><i class="fa-brands fa-whatsapp"></i> واتساب</button>
+        <button class="btn dark" @click="exportExcel()"><i class="fa-solid fa-file-excel"></i> Excel</button>
+      </div>
     </section>
 
     <!-- ===== الإعدادات ===== -->
@@ -501,7 +546,7 @@
       <button :class="tab === 'moves' && 'on'" @click="tab = 'moves'"><i class="fa-solid fa-truck-ramp-box"></i>الحركات</button>
       <button :class="['accounts','payroll'].includes(tab) && 'on'" @click="tab = 'accounts'"><i class="fa-solid fa-address-book"></i>الحسابات</button>
       <button :class="tab === 'money' && 'on'" @click="tab = 'money'"><i class="fa-solid fa-vault"></i>الخزنة</button>
-      <button :class="['more','items','warehouses','cashboxes','reports','settings'].includes(tab) && 'on'" @click="tab = 'more'"><i class="fa-solid fa-ellipsis"></i>المزيد</button>
+      <button :class="['more','items','warehouses','cashboxes','reports','settings','inventory'].includes(tab) && 'on'" @click="tab = 'more'"><i class="fa-solid fa-ellipsis"></i>المزيد</button>
     </div>
   </nav>
 
@@ -538,7 +583,8 @@
 
       <div class="box">
         <div class="row between"><span class="lbl" style="margin:0">الأصناف</span>
-          <button class="btn sm" @click="mf.lines.push(emptyLine())"><i class="fa-solid fa-plus"></i> صنف</button></div>
+          <div class="row"><button class="btn sm pri" @click="openPicker()"><i class="fa-solid fa-list-check"></i> عدة أصناف</button>
+          <button class="btn sm" @click="mf.lines.push(emptyLine())"><i class="fa-solid fa-plus"></i> صنف</button></div></div>
         <template x-for="(l, idx) in mf.lines" :key="idx">
           <div class="line">
             <div class="row">
@@ -608,6 +654,27 @@
     </div>
     </template>
   </div>
+  <!-- ================= اختيار عدة أصناف ================= -->
+  <div class="overlay" x-show="modal === 'picker' && pick" x-cloak @click.self="pick = null; modal = 'move'">
+    <template x-if="pick">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3><i class="fa-solid fa-list-check amber"></i> اختيار عدة أصناف</h3><button class="ibtn" @click="pick = null; modal = 'move'"><i class="fa-solid fa-xmark"></i></button></div>
+      <p class="tiny muted b" style="margin:0">اكتب عدد العبوات أمام كل صنف تريده، وباقي البيانات (قطع العبوة والسعر) تُكتب تلقائياً.</p>
+      <input class="inp sm" x-model="pick.q" placeholder="بحث عن صنف...">
+      <div class="card" style="padding:6px 10px">
+        <template x-for="r in pickRows" :key="r.itemId">
+          <div class="row between pick-row" :class="N(r.packs) > 0 && 'on'">
+            <div class="grow"><div class="b small" x-text="itemName(r.itemId)"></div>
+              <div class="tiny muted b" x-text="(N(item(r.itemId).perPack) > 1 ? packLabel(r.itemId) + ' = ' + fmt(item(r.itemId).perPack) + ' ' + item(r.itemId).unit : item(r.itemId).unit) + (mf && mf.type !== 'in' ? ' · المتاح ' + fmt(stockOf(r.itemId, mf.warehouseId, mf.id)) : '')"></div></div>
+            <input class="inp sm" style="width:90px;text-align:center" type="number" inputmode="decimal" min="0" step="any" x-model="r.packs" :placeholder="packLabel(r.itemId)">
+          </div>
+        </template>
+        <div class="empty" x-show="!pickRows.length">لا توجد نتائج</div>
+      </div>
+      <button class="btn pri full" @click="applyPicker()"><i class="fa-solid fa-check"></i> <span x-text="'إضافة ' + (pickCount ? pickCount + ' صنف' : 'الأصناف')"></span></button>
+    </div>
+    </template>
+  </div>
   <datalist id="tasks"><option value="نقل"><option value="تحميل"><option value="تنزيل"><option value="رص"></datalist>
 
   <!-- ================= تفاصيل حركة ================= -->
@@ -647,6 +714,10 @@
           <td class="num rose" x-text="fmt(w.amount)"></td></tr></template></tbody></table>
       </div>
       <p class="small b" x-show="moveView.notes" x-text="'ملاحظات: ' + moveView.notes"></p>
+      <div class="grid2">
+        <button class="btn" @click="printMove(moveView)"><i class="fa-solid fa-print"></i> طباعة السند</button>
+        <button class="btn wa" @click="waMove(moveView)"><i class="fa-brands fa-whatsapp"></i> واتساب</button>
+      </div>
       <div class="grid2" x-show="isAdmin">
         <button class="btn pri" @click="editMove(moveView)"><i class="fa-solid fa-pen"></i> تعديل</button>
         <button class="btn danger" @click="deleteMove(moveView)"><i class="fa-solid fa-trash"></i> حذف</button>
@@ -661,8 +732,12 @@
     <div class="sheet stack">
       <div class="sheet-h">
         <h3 x-text="ledger.kind === 'account' ? 'كشف حساب: ' + accName(ledger.id) : 'كشف خزنة: ' + cbName(ledger.id)"></h3>
-        <div class="row"><button class="ibtn" @click="shareLedger()" title="مشاركة"><i class="fa-solid fa-share-nodes"></i></button>
-          <button class="ibtn" @click="ledger = null"><i class="fa-solid fa-xmark"></i></button></div>
+        <button class="ibtn" @click="ledger = null"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="grid3">
+        <button class="btn sm" @click="printLedger()"><i class="fa-solid fa-print"></i> طباعة</button>
+        <button class="btn sm wa" @click="waLedger()"><i class="fa-brands fa-whatsapp"></i> واتساب</button>
+        <button class="btn sm" @click="shareLedger()"><i class="fa-solid fa-share-nodes"></i> مشاركة</button>
       </div>
       <template x-if="ledger.kind === 'account'">
         <div class="stack">

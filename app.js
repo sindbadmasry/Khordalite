@@ -60,6 +60,8 @@ function khordaLite() {
     moveFilter: { type: '', q: '', from: '', to: '', wh: '' },
     expFilter: { q: '', from: '', to: '', cat: '' },
     rep: { from: '', to: '' },
+    inv: { wh: '', item: '', q: '', upto: '', hideZero: true },
+    pick: null,            // اختيار عدة أصناف للحركة
 
     init() {
       this.store = createStore();
@@ -67,6 +69,7 @@ function khordaLite() {
       const d = new Date();
       this.rep.from = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
       this.rep.to = todayStr();
+      this.inv.upto = todayStr();
       window.addEventListener('online', () => (this.online = true));
       window.addEventListener('offline', () => (this.online = false));
       this.store.onAuth(m => this.onMember(m));
@@ -199,10 +202,11 @@ function khordaLite() {
     },
 
     // ============ المخزون ============
-    stockOf(itemId, whId, exceptMoveId) {
+    stockOf(itemId, whId, exceptMoveId, upto) {
       let q = 0;
       for (const m of this.data.moves) {
         if (m.id === exceptMoveId) continue;
+        if (upto && m.date > upto) continue;
         for (const l of m.lines) {
           if (l.itemId !== itemId) continue;
           if (m.type === 'in' && m.warehouseId === whId) q += N(l.qty);
@@ -235,6 +239,27 @@ function khordaLite() {
       this.modal = 'move';
     },
     emptyLine() { return { itemId: '', packs: '', perPack: '', price: '' }; },
+    // ===== اختيار عدة أصناف مرة واحدة (استلام / بيع / نقل) =====
+    openPicker() {
+      const have = new Set(this.mf.lines.filter(l => l.itemId).map(l => l.itemId));
+      this.pick = { q: '', rows: this.activeItems.filter(i => !have.has(i.id)).map(i => ({ itemId: i.id, packs: '' })) };
+      if (!this.pick.rows.length) { this.pick = null; return this.notify('كل الأصناف مضافة بالفعل', 'error'); }
+      this.modal = 'picker';
+    },
+    get pickRows() {
+      const q = (this.pick && this.pick.q || '').trim();
+      return this.pick ? this.pick.rows.filter(r => !q || this.itemName(r.itemId).includes(q)) : [];
+    },
+    get pickCount() { return this.pick ? this.pick.rows.filter(r => N(r.packs) > 0).length : 0; },
+    applyPicker() {
+      const chosen = this.pick.rows.filter(r => N(r.packs) > 0);
+      if (!chosen.length) return this.notify('اكتب العدد أمام الأصناف المطلوبة', 'error');
+      this.mf.lines = this.mf.lines.filter(l => l.itemId || N(l.packs));
+      chosen.forEach(r => { const l = { ...this.emptyLine(), itemId: r.itemId }; this.onLineItem(l); l.packs = r.packs; this.mf.lines.push(l); });
+      this.pick = null;
+      this.modal = 'move';
+      this.notify('تمت إضافة ' + chosen.length + ' صنف');
+    },
     emptyWorker(task) { return { accountId: '', task: task || 'تحميل', mode: 'fixed', rate: '', amount: '', paid: false, cashboxId: this.defaultCb }; },
     onLineItem(l) {
       const i = this.item(l.itemId);
@@ -537,14 +562,8 @@ function khordaLite() {
       if (kind === 'transfer') this.deleteRecord('transfers', rec, 'التحويل');
     },
     shareLedger() {
-      const rows = this.ledgerRows;
-      const isAcc = this.ledger.kind === 'account';
-      const title = isAcc ? 'كشف حساب: ' + this.accName(this.ledger.id) : 'كشف خزنة: ' + this.cbName(this.ledger.id);
-      const final = rows.length ? rows[rows.length - 1].balance : 0;
-      const text = [this.companyName, title, 'حتى ' + todayStr(), '',
-        ...rows.map(r => (r.date || 'سابق') + ' — ' + r.desc + ' — ' + (r.a ? (isAcc ? 'عليه ' : 'وارد ') + this.fmt(r.a) : '') + (r.a && r.b ? ' / ' : '') + (r.b ? (isAcc ? 'له ' : 'منصرف ') + this.fmt(r.b) : '')),
-        '', 'الرصيد: ' + (isAcc ? this.balText(final) : this.fmt(final))].join('\n');
-      if (navigator.share) navigator.share({ title, text }).catch(() => {});
+      const text = this.ledgerText(1000);
+      if (navigator.share) navigator.share({ text }).catch(() => {});
       else navigator.clipboard.writeText(text).then(() => this.notify('تم نسخ الكشف'));
     },
 
@@ -701,6 +720,204 @@ function khordaLite() {
       const t = todayStr();
       const mv = this.data.moves.filter(m => m.date === t);
       return { in: mv.filter(m => m.type === 'in').length, out: mv.filter(m => m.type === 'out').length, exp: this.sum(this.data.expenses.filter(e => e.date === t)) };
+    },
+
+    // ============ الجرد ============
+    get invTable() {
+      const f = this.inv, q = f.q.trim();
+      const whs = f.wh ? this.data.warehouses.filter(w => w.id === f.wh) : this.data.warehouses;
+      return this.data.items
+        .filter(i => (!f.item || i.id === f.item) && (!q || i.name.includes(q)))
+        .map(i => {
+          const per = whs.map(w => ({ wh: w.id, qty: this.stockOf(i.id, w.id, null, f.upto) }));
+          const total = R(per.reduce((s, x) => s + x.qty, 0));
+          const pp = N(i.perPack);
+          return { ...i, per, total, packs: pp > 1 ? Math.floor(total / pp) : '', rest: pp > 1 ? R(total - Math.floor(total / pp) * pp) : '' };
+        })
+        .filter(r => !f.hideZero || Math.abs(r.total) > 1e-9)
+        .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    },
+    get invWhs() { return this.inv.wh ? this.data.warehouses.filter(w => w.id === this.inv.wh) : this.data.warehouses; },
+    invPackText(r) { return r.packs === '' ? '—' : this.fmt(r.packs) + ' ' + (r.packName || 'عبوة') + (r.rest ? ' + ' + this.fmt(r.rest) : ''); },
+
+    // ============ الطباعة ============
+    esc(t) { return String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); },
+    // doc: { title, subtitle, info: [[label, value]], cards: [{label, value, color}], sections: [{title, cols: [{t, num}], rows: [[cell]], foot: [cell]}], notes, signatures }
+    // cell: نص أو { v, c: 'g'|'r'|'b'|'a', bold }
+    printDoc(doc) {
+      // التواريخ تُعرض من اليسار لليمين داخل النص العربي
+      const e = v => this.esc(v).replace(/(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)/g, '<bdi dir="ltr">$1</bdi>');
+      const cell = (c, col, tag) => {
+        const o = c && typeof c === 'object' ? c : { v: c };
+        const cls = [col && col.num ? 'n' : '', o.c || '', o.bold ? 'bd' : ''].join(' ');
+        return '<' + tag + ' class="' + cls + '">' + e(o.v) + '</' + tag + '>';
+      };
+      const now = new Date();
+      const html = '<div class="pd">' +
+        '<div class="pd-head"><img src="icon-192.png" alt=""><div><div class="pd-co">' + e(this.companyName) + '</div><div class="pd-title">' + e(doc.title) + '</div>' +
+        (doc.subtitle ? '<div class="pd-sub">' + e(doc.subtitle) + '</div>' : '') + '</div></div>' +
+        (doc.info && doc.info.length ? '<div class="pd-info">' + doc.info.filter(x => x[1] !== '' && x[1] != null).map(x => '<span><b>' + e(x[0]) + ':</b> ' + e(x[1]) + '</span>').join('') + '</div>' : '') +
+        (doc.cards && doc.cards.length ? '<div class="pd-cards">' + doc.cards.map(c => '<div class="pd-card ' + (c.color || '') + '"><div class="v">' + e(c.value) + '</div><div class="l">' + e(c.label) + '</div></div>').join('') + '</div>' : '') +
+        (doc.sections || []).filter(sec => sec.rows && sec.rows.length).map(sec =>
+          (sec.title ? '<h3>' + e(sec.title) + '</h3>' : '') +
+          '<table><thead><tr>' + sec.cols.map(c => '<th class="' + (c.num ? 'n' : '') + '">' + e(c.t) + '</th>').join('') + '</tr></thead><tbody>' +
+          sec.rows.map(r => '<tr>' + r.map((c, i) => cell(c, sec.cols[i], 'td')).join('') + '</tr>').join('') + '</tbody>' +
+          (sec.foot ? '<tfoot><tr>' + sec.foot.map((c, i) => cell(c, sec.cols[i], 'td')).join('') + '</tr></tfoot>' : '') + '</table>').join('') +
+        (doc.notes ? '<p class="pd-notes">' + e(doc.notes) + '</p>' : '') +
+        (doc.signatures ? '<div class="pd-sign">' + doc.signatures.map(x => '<div>' + e(x) + '<span></span></div>').join('') + '</div>' : '') +
+        '<div class="pd-foot">طُبع بتاريخ ' + e(todayStr() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')) + ' · بواسطة ' + e(this.me.name || this.me.email) + '</div></div>';
+      let area = document.getElementById('printArea');
+      if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+      area.innerHTML = html;
+      document.body.classList.add('printing');
+      const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+      const imgs = [...area.querySelectorAll('img')];
+      Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => setTimeout(() => window.print(), 50));
+    },
+    balCell(b) { return { v: this.balText(b), c: Math.abs(b) < 0.005 ? '' : b > 0 ? 'g' : 'r', bold: true }; },
+    printLedger() {
+      const L = this.ledger, rows = this.ledgerRows, isAcc = L.kind === 'account';
+      const final = rows.length ? rows[rows.length - 1].balance : 0;
+      const acc = isAcc ? this.byId('accounts', L.id) || {} : {};
+      this.printDoc({
+        title: isAcc ? 'كشف حساب: ' + acc.name : 'كشف خزنة: ' + this.cbName(L.id),
+        subtitle: 'حتى ' + todayStr(),
+        info: isAcc ? [['النوع', acc.kind], ['الهاتف', acc.phone]] : [],
+        cards: [
+          { label: isAcc ? 'إجمالي عليه' : 'إجمالي الوارد', value: this.fmt(this.sum(rows, 'a')), color: 'g' },
+          { label: isAcc ? 'إجمالي له' : 'إجمالي المنصرف', value: this.fmt(this.sum(rows, 'b')), color: 'r' },
+          { label: 'الرصيد', value: isAcc ? this.balText(final) : this.fmt(final), color: 'a' }
+        ],
+        sections: [{
+          cols: [{ t: 'التاريخ' }, { t: 'البيان' }, { t: isAcc ? 'عليه' : 'وارد', num: true }, { t: isAcc ? 'له' : 'منصرف', num: true }, { t: 'الرصيد', num: true }],
+          rows: rows.map(r => [r.date || 'سابق', r.desc, { v: r.a ? this.fmt(r.a) : '', c: 'g' }, { v: r.b ? this.fmt(r.b) : '', c: 'r' }, isAcc ? this.balCell(r.balance) : { v: this.fmt(r.balance), bold: true }]),
+          foot: ['', { v: 'الإجمالي', bold: true }, { v: this.fmt(this.sum(rows, 'a')), c: 'g', bold: true }, { v: this.fmt(this.sum(rows, 'b')), c: 'r', bold: true }, isAcc ? this.balCell(final) : { v: this.fmt(final), bold: true }]
+        }]
+      });
+    },
+    printMove(m) {
+      const hasValue = N(m.value) > 0;
+      this.printDoc({
+        title: 'سند ' + this.moveLabel(m.type) + ' رقم ' + this.moveNo(m),
+        info: [['التاريخ', m.date], [m.type === 'in' ? 'المورد / الورشة' : 'العميل', this.accName(m.accountId)],
+          [m.type === 'in' ? 'إلى مخزن' : 'من مخزن', this.multiWh || m.toWarehouseId ? this.whName(m.warehouseId) : ''], ['إلى مخزن', m.toWarehouseId ? this.whName(m.toWarehouseId) : ''],
+          ['السيارة / السائق', m.vehicle], ['المستخدم', m.user]],
+        cards: hasValue ? [{ label: 'إجمالي القيمة', value: this.fmt(m.value), color: m.type === 'in' ? 'r' : 'g' }, { label: 'عدد العبوات', value: this.fmt(m.lines.reduce((s, l) => s + N(l.packs), 0)), color: 'b' }] : [],
+        sections: [{
+          title: 'الأصناف',
+          cols: [{ t: 'الصنف' }, { t: 'العبوات', num: true }, { t: 'قطع العبوة', num: true }, { t: 'الكمية', num: true }].concat(hasValue ? [{ t: 'سعر القطعة', num: true }, { t: 'القيمة', num: true }] : []),
+          rows: m.lines.map(l => [this.itemName(l.itemId), this.fmt(l.packs) + ' ' + this.packLabel(l.itemId), this.fmt(l.perPack), this.fmt(l.qty) + ' ' + (this.item(l.itemId).unit || '')].concat(hasValue ? [this.fmt(l.price), { v: this.fmt(l.value), bold: true }] : [])),
+          foot: hasValue ? [{ v: 'الإجمالي', bold: true }, '', '', '', '', { v: this.fmt(m.value), bold: true, c: 'a' }] : null
+        }, {
+          title: 'أجور النقل والعمال',
+          cols: [{ t: 'العامل' }, { t: 'العمل' }, { t: 'الدفع' }, { t: 'المبلغ', num: true }],
+          rows: (m.workers || []).map(w => [this.accName(w.accountId), w.task + (w.mode === 'pack' ? ' (' + this.fmt(w.rate) + ' للعبوة)' : ''), w.paid ? 'مدفوع' : 'على الحساب', { v: this.fmt(w.amount), c: 'r' }])
+        }],
+        notes: m.notes ? 'ملاحظات: ' + m.notes : '',
+        signatures: m.type === 'transfer' ? ['توقيع المُرسِل', 'توقيع المُستلِم'] : ['توقيع المستلم', 'توقيع المسلِّم']
+      });
+    },
+    printInventory() {
+      const whs = this.invWhs, multi = whs.length > 1, rows = this.invTable;
+      this.printDoc({
+        title: 'جرد المخزون',
+        subtitle: 'حتى ' + this.inv.upto,
+        info: [['المخزن', this.inv.wh ? this.whName(this.inv.wh) : 'كل المخازن'], ['الصنف', this.inv.item ? this.itemName(this.inv.item) : 'كل الأصناف']],
+        cards: [{ label: 'عدد الأصناف', value: rows.length, color: 'b' }, { label: 'إجمالي الكمية', value: this.fmt(this.sum(rows, 'total')), color: 'g' }],
+        sections: [{
+          cols: [{ t: 'الصنف' }].concat(multi ? whs.map(w => ({ t: w.name, num: true })) : []).concat([{ t: 'الكمية', num: true }, { t: 'العبوات', num: true }, { t: 'الجرد الفعلي', num: true }]),
+          rows: rows.map(r => [{ v: r.name, bold: true }].concat(multi ? r.per.map(p => this.fmt(p.qty)) : []).concat([{ v: this.fmt(r.total) + ' ' + r.unit, bold: true, c: r.total < 0 ? 'r' : '' }, this.invPackText(r), '']))
+        }],
+        signatures: ['أمين المخزن', 'المراجع']
+      });
+    },
+    printReport() {
+      const r = this.report;
+      this.printDoc({
+        title: 'تقرير الفترة', subtitle: 'من ' + (this.rep.from || 'البداية') + ' إلى ' + (this.rep.to || todayStr()),
+        cards: [
+          { label: 'حركات استلام', value: r.counts.in, color: 'g' }, { label: 'حركات بيع', value: r.counts.out, color: 'b' },
+          { label: 'قيمة الاستلام', value: this.fmt(r.inValue), color: 'a' }, { label: 'قيمة المبيعات', value: this.fmt(r.outValue), color: 'g' },
+          { label: 'المصروفات', value: this.fmt(r.expTotal), color: 'r' }, { label: 'مقبوضات / مدفوعات', value: this.fmt(r.received) + ' / ' + this.fmt(r.paid + r.cashExp), color: 'b' }
+        ],
+        sections: [
+          { title: 'حركة الأصناف', cols: [{ t: 'الصنف' }, { t: 'استلام', num: true }, { t: 'بيع', num: true }, { t: 'نقل', num: true }],
+            rows: r.items.map(x => [x.name, { v: this.fmt(x.in) + (x.inPacks ? ' (' + this.fmt(x.inPacks) + ' عبوة)' : ''), c: 'g' }, { v: this.fmt(x.out) + (x.outPacks ? ' (' + this.fmt(x.outPacks) + ' عبوة)' : ''), c: 'b' }, this.fmt(x.tr)]) },
+          { title: 'الاستلام حسب المورد / الورشة', cols: [{ t: 'الحساب' }, { t: 'مرات', num: true }, { t: 'عبوات', num: true }, { t: 'القيمة', num: true }],
+            rows: r.receipts.map(x => [x.name, x.count, this.fmt(x.packs), { v: this.fmt(x.value), bold: true }]) },
+          { title: 'المصروفات حسب التصنيف', cols: [{ t: 'التصنيف' }, { t: 'المبلغ', num: true }],
+            rows: r.byCat.map(x => [x.k, { v: this.fmt(x.v), c: 'r' }]), foot: [{ v: 'الإجمالي', bold: true }, { v: this.fmt(r.expTotal), c: 'r', bold: true }] },
+          { title: 'المصروفات على الحسابات', cols: [{ t: 'الحساب' }, { t: 'النوع' }, { t: 'المبلغ', num: true }],
+            rows: r.byWorker.map(x => [x.name, x.kind, { v: this.fmt(x.v), c: 'r' }]) }
+        ]
+      });
+    },
+    printAccounts() {
+      const list = this.accountList;
+      this.printDoc({
+        title: 'أرصدة الحسابات' + (this.accFilter.kind ? ' — ' + this.accFilter.kind : ''), subtitle: 'حتى ' + todayStr(),
+        cards: [{ label: 'مستحقات لنا', value: this.fmt(this.totals.receivable), color: 'g' }, { label: 'مستحقات علينا', value: this.fmt(this.totals.payable), color: 'r' }],
+        sections: [{ cols: [{ t: 'الاسم' }, { t: 'النوع' }, { t: 'الهاتف' }, { t: 'عليه', num: true }, { t: 'له', num: true }],
+          rows: list.map(a => [{ v: a.name, bold: true }, a.kind, a.phone || '', { v: a.balance > 0.005 ? this.fmt(a.balance) : '', c: 'g' }, { v: a.balance < -0.005 ? this.fmt(-a.balance) : '', c: 'r' }]),
+          foot: [{ v: 'الإجمالي', bold: true }, '', '', { v: this.fmt(list.reduce((s, a) => s + (a.balance > 0 ? a.balance : 0), 0)), c: 'g', bold: true }, { v: this.fmt(list.reduce((s, a) => s + (a.balance < 0 ? -a.balance : 0), 0)), c: 'r', bold: true }] }]
+      });
+    },
+    printExpenses() {
+      const list = this.filteredExpenses, f = this.expFilter;
+      this.printDoc({
+        title: 'المصروفات' + (f.cat ? ' — ' + f.cat : ''), subtitle: (f.from || f.to) ? 'من ' + (f.from || 'البداية') + ' إلى ' + (f.to || todayStr()) : 'كل الفترات',
+        cards: [{ label: 'عدد المصروفات', value: list.length, color: 'b' }, { label: 'الإجمالي', value: this.fmt(this.sum(list)), color: 'r' }],
+        sections: [{ cols: [{ t: 'التاريخ' }, { t: 'التصنيف' }, { t: 'البيان' }, { t: 'الحساب' }, { t: 'الدفع' }, { t: 'المبلغ', num: true }],
+          rows: list.map(e => [e.date, e.category, e.description, this.accName(e.accountId), e.cashboxId ? 'مدفوع' : 'على الحساب', { v: this.fmt(e.amount), c: 'r' }]),
+          foot: [{ v: 'الإجمالي', bold: true }, '', '', '', '', { v: this.fmt(this.sum(list)), c: 'r', bold: true }] }]
+      });
+    },
+
+    // ============ واتساب ============
+    waPhone(phone) {
+      let d = String(phone || '').replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '');
+      if (d.startsWith('00')) d = d.slice(2);
+      if (/^01\d{9}$/.test(d)) d = '2' + d;          // رقم مصري محلي
+      return d.length >= 10 ? d : '';
+    },
+    waOpen(text, phone) {
+      const num = this.waPhone(phone);
+      window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(text), '_blank');
+    },
+    ledgerText(limit = 25) {
+      const L = this.ledger, rows = this.ledgerRows, isAcc = L.kind === 'account';
+      const final = rows.length ? rows[rows.length - 1].balance : 0;
+      const shown = rows.slice(-limit);
+      return ['*' + this.companyName + '*', '*' + (isAcc ? 'كشف حساب: ' + this.accName(L.id) : 'كشف خزنة: ' + this.cbName(L.id)) + '*', 'حتى ' + todayStr(), '',
+        ...(rows.length > shown.length ? ['… (آخر ' + shown.length + ' حركة)'] : []),
+        ...shown.map(r => '▫️ ' + (r.date || 'سابق') + ' | ' + r.desc + ' | ' + (r.a ? (isAcc ? 'عليه ' : 'وارد ') + this.fmt(r.a) : '') + (r.a && r.b ? ' / ' : '') + (r.b ? (isAcc ? 'له ' : 'منصرف ') + this.fmt(r.b) : '')),
+        '', '*الرصيد: ' + (isAcc ? this.balText(final) : this.fmt(final)) + '*'].join('\n');
+    },
+    waLedger() {
+      const acc = this.ledger.kind === 'account' ? this.byId('accounts', this.ledger.id) : null;
+      this.waOpen(this.ledgerText(), acc && acc.phone);
+    },
+    moveText(m) {
+      return ['*' + this.companyName + '*', '*' + this.moveLabel(m.type) + ' ' + this.moveNo(m) + '*', 'التاريخ: ' + m.date,
+        ...(m.accountId ? [(m.type === 'in' ? 'المورد: ' : 'العميل: ') + this.accName(m.accountId)] : []),
+        ...(m.toWarehouseId ? ['من ' + this.whName(m.warehouseId) + ' إلى ' + this.whName(m.toWarehouseId)] : []), '',
+        ...m.lines.map(l => '▫️ ' + this.itemName(l.itemId) + ': ' + this.fmt(l.packs) + ' ' + this.packLabel(l.itemId) + ' × ' + this.fmt(l.perPack) + ' = ' + this.fmt(l.qty) + (N(l.value) ? ' — ' + this.fmt(l.value) : '')),
+        ...(N(m.value) ? ['', '*الإجمالي: ' + this.fmt(m.value) + '*'] : []),
+        ...(m.notes ? ['ملاحظات: ' + m.notes] : [])].join('\n');
+    },
+    waMove(m) { const a = this.byId('accounts', m.accountId); this.waOpen(this.moveText(m), a && a.phone); },
+    waInventory() {
+      const rows = this.invTable;
+      this.waOpen(['*' + this.companyName + '*', '*جرد المخزون*' + (this.inv.wh ? ' — ' + this.whName(this.inv.wh) : ''), 'حتى ' + this.inv.upto, '',
+        ...rows.map(r => '▫️ ' + r.name + ': ' + this.fmt(r.total) + ' ' + r.unit + (r.packs !== '' ? ' (' + this.invPackText(r) + ')' : ''))].join('\n'));
+    },
+    waReport() {
+      const r = this.report;
+      this.waOpen(['*' + this.companyName + '*', '*تقرير من ' + (this.rep.from || 'البداية') + ' إلى ' + (this.rep.to || todayStr()) + '*', '',
+        'استلام: ' + r.counts.in + ' حركة بقيمة ' + this.fmt(r.inValue), 'بيع: ' + r.counts.out + ' حركة بقيمة ' + this.fmt(r.outValue),
+        'المصروفات: ' + this.fmt(r.expTotal), '', '*المصروفات حسب التصنيف*', ...r.byCat.map(x => '▫️ ' + x.k + ': ' + this.fmt(x.v)),
+        '', '*حركة الأصناف*', ...r.items.map(x => '▫️ ' + x.name + ': استلام ' + this.fmt(x.in) + ' / بيع ' + this.fmt(x.out))].join('\n'));
     },
 
     // ============ نسخ احتياطي وتصدير ============
