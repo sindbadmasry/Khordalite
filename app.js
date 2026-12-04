@@ -890,27 +890,14 @@ function khordaLite() {
       try {
         await this.loadScript('vendor/html2pdf/html2pdf.bundle.min.js');
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
-        // أداة PDF تُسقط المسافات بين الكلمات العربية: نضع كل كلمة في عنصر مستقل ليحدد المتصفح مكانها
-        const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
-        const nodes = [];
-        while (walker.nextNode()) if (/\S/.test(walker.currentNode.nodeValue) && /\s/.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
-        nodes.forEach(n => {
-          const frag = document.createDocumentFragment();
-          n.nodeValue.split(/(\s+)/).forEach(part => {
-            if (!part) return;
-            if (/^\s+$/.test(part)) { const g = document.createElement('span'); g.textContent = '\u00a0'; frag.appendChild(g); }
-            else { const sp = document.createElement('span'); sp.textContent = part; frag.appendChild(sp); }
-          });
-          n.parentNode.replaceChild(frag, n);
-        });
         await Promise.all([...box.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; })));
-        const blob = await html2pdf().set({
-          margin: [8, 8, 10, 8],
-          image: { type: 'jpeg', quality: 0.95 },
-          html2canvas: { scale: 2, backgroundColor: '#ffffff', useCORS: true },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-          pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pd-card', '.pd-sign', 'h3', '.pd-head'] }
-        }).from(box.firstElementChild).outputPdf('blob');
+        let blob;
+        try {
+          blob = await this.nativePdf(box.firstElementChild);
+        } catch (err) {
+          console.warn('native pdf failed, fallback', err);
+          blob = await this.canvasPdf(box);
+        }
         const name = String(title || 'تقرير').replace(/[\\/:*?"<>|]+/g, '-').trim() + ' ' + todayStr() + '.pdf';
         const file = new File([blob], name, { type: 'application/pdf' });
         if (this.pdfReady && this.pdfReady.url) URL.revokeObjectURL(this.pdfReady.url);
@@ -924,6 +911,111 @@ function khordaLite() {
         box.remove();
         this.busy = false;
       }
+    },
+    // تحويل ملف إلى data URL لتضمينه داخل الصورة
+    async toDataUrl(url) {
+      const blob = await (await fetch(url)).blob();
+      return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+    },
+    async pdfCss() {
+      if (this._pdfCss) return this._pdfCss;
+      // خط Cairo مضمّن + قواعد تنسيق التقرير
+      let fonts = '';
+      for (const w of [400, 600, 700, 900]) {
+        for (const [sub, range] of [['arabic', 'U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC'], ['latin', 'U+0000-00FF,U+2000-206F,U+20AC,U+2212']]) {
+          const data = await this.toDataUrl('vendor/cairo/cairo-' + sub + '-' + w + '-normal.woff2');
+          fonts += "@font-face{font-family:'Cairo';font-weight:" + w + ";src:url(" + data + ") format('woff2');unicode-range:" + range + ';}';
+        }
+      }
+      let rules = '';
+      for (const sh of document.styleSheets) {
+        let list; try { list = sh.cssRules; } catch (e) { continue; }
+        for (const r of list) if (r.selectorText && /\.pd/.test(r.selectorText)) rules += r.cssText;
+      }
+      this._pdfCss = fonts + '*{box-sizing:border-box}' + rules;
+      return this._pdfCss;
+    },
+    async newJsPdf() {
+      const tmp = document.createElement('div');
+      return html2pdf().set({ jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, html2canvas: { scale: 1 } }).from(tmp).toPdf().get('pdf');
+    },
+    // يرسم التقرير بمحرك المتصفح نفسه (نص عربي سليم) ثم يقسّمه على صفحات A4
+    async nativePdf(el) {
+      const W = el.offsetWidth, H = el.scrollHeight, S = Math.max(1, Math.min(2, 32000 / H));
+      const top0 = el.getBoundingClientRect().top;
+      const rects = [...el.querySelectorAll('tr, h3, .pd-card, .pd-sign, .pd-head, .pd-info, .pd-foot, .pd-total')]
+        .map(x => { const r = x.getBoundingClientRect(); return { t: r.top - top0, b: r.bottom - top0 }; });
+      const M = { t: 10, x: 8, b: 10 };
+      const pageW = 210 - 2 * M.x, pageH = 297 - M.t - M.b;
+      const pagePx = Math.floor(W * pageH / pageW);
+      // رؤوس الجداول تتكرر أعلى كل صفحة جديدة يبدأ فيها الجدول من المنتصف
+      const heads = [...el.querySelectorAll('table')].map(t => {
+        const r = t.getBoundingClientRect(), th = t.tHead && t.tHead.getBoundingClientRect();
+        return th ? { t: r.top - top0, b: r.bottom - top0, ht: th.top - top0, hh: th.height } : null;
+      }).filter(Boolean);
+      const headAt = y => heads.find(h => y > h.ht + h.hh + 1 && y < h.b - 1);
+      const cuts = [0], pageHead = [null];
+      while (H - cuts[cuts.length - 1] > pagePx - (pageHead[pageHead.length - 1] ? pageHead[pageHead.length - 1].hh : 0)) {
+        const start = cuts[cuts.length - 1], ph = pageHead[pageHead.length - 1];
+        let cut = start + pagePx - (ph ? ph.hh : 0), moved = true;
+        while (moved) {
+          moved = false;
+          for (const r of rects) if (r.t < cut - 1 && r.b > cut + 1 && r.t > start + 40) { cut = r.t; moved = true; }
+        }
+        cut = Math.floor(cut);
+        cuts.push(cut); pageHead.push(headAt(cut) || null);
+      }
+      cuts.push(H);
+      const clone = el.cloneNode(true);
+      for (const img of clone.querySelectorAll('img')) img.setAttribute('src', await this.toDataUrl(img.getAttribute('src')));
+      const css = (await this.pdfCss()).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      const body = new XMLSerializer().serializeToString(clone);
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W * S + '" height="' + H * S + '" viewBox="0 0 ' + W + ' ' + H + '">' +
+        '<foreignObject x="0" y="0" width="' + W + '" height="' + H + '"><div xmlns="http://www.w3.org/1999/xhtml" style="width:' + W + 'px;background:#fff">' +
+        '<style>' + css + '</style>' + body + '</div></foreignObject></svg>';
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('svg')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+      if (img.decode) await img.decode().catch(() => {});
+      await new Promise(r => setTimeout(r, 60));
+      const pdf = await this.newJsPdf();
+      const blank = pdf.internal.getNumberOfPages();
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const y = cuts[i], ph = pageHead[i], hd = ph ? ph.hh : 0, h = cuts[i + 1] - y + hd;
+        const c = document.createElement('canvas');
+        c.width = W * S; c.height = Math.ceil(h * S);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        if (ph) ctx.drawImage(img, 0, ph.ht * S, W * S, hd * S, 0, 0, W * S, hd * S);
+        ctx.drawImage(img, 0, y * S, W * S, (h - hd) * S, 0, hd * S, W * S, (h - hd) * S);
+        const data = c.toDataURL('image/jpeg', 0.92); // يرمي خطأ لو المتصفح منع القراءة ← نستخدم البديل
+        pdf.addPage('a4', 'portrait');
+        pdf.addImage(data, 'JPEG', M.x, M.t, pageW, h * pageW / W);
+      }
+      for (let k = blank; k >= 1; k--) pdf.deletePage(k);
+      return pdf.output('blob');
+    },
+    // البديل: أداة html2pdf مع وضع كل كلمة في عنصر مستقل حتى لا تضيع المسافات
+    async canvasPdf(box) {
+      const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) if (/\S/.test(walker.currentNode.nodeValue) && /\s/.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+      nodes.forEach(n => {
+        const frag = document.createDocumentFragment();
+        n.nodeValue.split(/(\s+)/).forEach(part => {
+          if (!part) return;
+          const sp = document.createElement('span');
+          sp.textContent = /^\s+$/.test(part) ? ' ' : part;
+          frag.appendChild(sp);
+        });
+        n.parentNode.replaceChild(frag, n);
+      });
+      return html2pdf().set({
+        margin: [10, 8, 10, 8],
+        image: { type: 'jpeg', quality: 0.95 },
+        html2canvas: { scale: 2, backgroundColor: '#ffffff', useCORS: true },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+        pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pd-card', '.pd-sign', 'h3', '.pd-head'] }
+      }).from(box.firstElementChild).outputPdf('blob');
     },
     async sharePdf() {
       const p = this.pdfReady;
