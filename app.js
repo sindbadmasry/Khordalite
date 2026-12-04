@@ -150,7 +150,7 @@ function khordaLite() {
           await this.store.createCompany(f.company.trim(), f.email.trim(), f.password, f.name.trim());
           if (this.store.refreshMember) await this.store.refreshMember();
         } catch (e) {
-          if (e.code === 'permission-denied') throw new Error('الشركة مُنشأة بالفعل على هذا المشروع، سجّل الدخول أو اطلب حساباً من المدير');
+          if (e.code === 'permission-denied') throw new Error('تعذّر الإنشاء: إما أن الشركة مُنشأة بالفعل (سجّل الدخول)، أو أن قواعد الأمان firestore.rules لم تُنشر بعد في Firestore ← Rules');
           throw e;
         }
       }, 'تم إنشاء الشركة');
