@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#d97706">
+<meta name="description" content="خردة لايت - دخول وخروج المخزن ومصروفات العمال">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="خردة لايت">
+<title>خردة لايت</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="vendor/cairo/cairo.css">
+<link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="app.css">
+<script src="vendor/xlsx.full.min.js" defer></script>
+<script src="app.js"></script>
+<script defer src="vendor/alpine.min.js"></script>
+</head>
+<body x-data="khordaLite()" x-init="init()">
+
+<!-- التنبيهات -->
+<div class="toast" x-show="toast.show" x-cloak x-transition>
+  <div :style="'background:' + (toast.type === 'error' ? '#e11d48' : '#059669')" x-text="toast.message"></div>
+</div>
+
+<!-- ============ إنشاء الشركة (أول مرة) ============ -->
+<div class="auth" x-show="needsSetup" x-cloak>
+  <div class="card stack">
+    <div class="center">
+      <img src="icon-192.png" class="logo" style="width:84px;height:84px" alt="">
+      <h2 class="title" style="font-size:22px;margin-top:8px">خردة لايت</h2>
+      <p class="muted small b">دخول وخروج المخزن ومصروفات العمال — يعمل بدون إنترنت</p>
+    </div>
+    <div><label class="lbl">اسم الشركة / المخزن</label><input class="inp" x-model="setupForm.company" placeholder="مثال: مخزن الأمل للخردة"></div>
+    <div><label class="lbl">اسم مستخدم المدير</label><input class="inp" x-model="setupForm.username" autocomplete="username"></div>
+    <div class="grid2">
+      <div><label class="lbl">كلمة المرور</label><input class="inp" type="password" x-model="setupForm.password" autocomplete="new-password"></div>
+      <div><label class="lbl">تأكيدها</label><input class="inp" type="password" x-model="setupForm.password2" autocomplete="new-password" @keydown.enter="createCompany()"></div>
+    </div>
+    <button class="btn pri full" @click="createCompany()"><i class="fa-solid fa-check"></i> ابدأ</button>
+    <label class="btn full small" style="cursor:pointer"><i class="fa-solid fa-upload"></i> أو استرجع نسخة احتياطية
+      <input type="file" accept=".json,application/json" hidden @change="user = {username: ''}; restore($event)">
+    </label>
+  </div>
+</div>
+
+<!-- ============ تسجيل الدخول ============ -->
+<div class="auth" x-show="!needsSetup && !user" x-cloak>
+  <div class="card stack">
+    <div class="center">
+      <img src="icon-192.png" class="logo" style="width:84px;height:84px" alt="">
+      <h2 class="title" style="font-size:20px;margin-top:8px" x-text="db.settings.companyName || 'خردة لايت'"></h2>
+      <p class="muted small b">سجّل الدخول للمتابعة</p>
+    </div>
+    <div><label class="lbl">اسم المستخدم</label><input class="inp" x-model="loginForm.username" autocomplete="username"></div>
+    <div><label class="lbl">كلمة المرور</label><input class="inp" type="password" x-model="loginForm.password" autocomplete="current-password" @keydown.enter="login()"></div>
+    <button class="btn pri full" @click="login()"><i class="fa-solid fa-right-to-bracket"></i> دخول</button>
+  </div>
+</div>
+
+<!-- ============ التطبيق ============ -->
+<template x-if="user && !needsSetup">
+<div>
+  <header class="top">
+    <div class="wrap row between">
+      <div class="row grow">
+        <img src="icon-192.png" class="logo" alt="">
+        <div class="grow">
+          <p class="title ellipsis" x-text="db.settings.companyName || 'خردة لايت'"></p>
+          <p class="tiny muted b" style="margin:0"><i class="fa-solid fa-user"></i> <span x-text="user.username"></span> · <span x-text="isAdmin ? 'مدير' : 'موظف'"></span></p>
+        </div>
+      </div>
+      <button class="ibtn" @click="logout()" title="خروج"><i class="fa-solid fa-power-off"></i></button>
+    </div>
+  </header>
+
+  <main class="wrap">
+
+    <!-- ===== الرئيسية ===== -->
+    <section x-show="tab === 'home'">
+      <div class="big-btns">
+        <button class="big-btn bg-in" @click="newMove('in')"><i class="fa-solid fa-truck-ramp-box"></i> حركة دخول</button>
+        <button class="big-btn bg-out" @click="newMove('out')"><i class="fa-solid fa-truck-fast"></i> حركة خروج</button>
+      </div>
+
+      <h2 class="sec">اليوم</h2>
+      <div class="grid3">
+        <div class="stat st-in"><div class="v" x-text="todayStats.inCount"></div><div class="l">حركات دخول</div></div>
+        <div class="stat st-out"><div class="v" x-text="todayStats.outCount"></div><div class="l">حركات خروج</div></div>
+        <div class="stat st-exp"><div class="v" x-text="fmt(todayStats.exp)"></div><div class="l">مصروفات</div></div>
+      </div>
+      <div class="stat st-amb mt row between" style="text-align:right">
+        <div><div class="l">إجمالي مستحقات العمال (لم تُصرف)</div><div class="v" x-text="fmt(workersDueTotal)"></div></div>
+        <button class="btn sm dark" @click="tab = 'workers'">العمال <i class="fa-solid fa-arrow-left"></i></button>
+      </div>
+
+      <div class="row between"><h2 class="sec">رصيد المخزن</h2><button class="btn sm" @click="tab = 'items'"><i class="fa-solid fa-boxes-stacked"></i> الأصناف</button></div>
+      <div class="card">
+        <template x-if="!db.items.length">
+          <div class="empty"><i class="fa-solid fa-box-open"></i>لا توجد أصناف بعد<br><button class="btn pri sm mt" @click="tab = 'items'; newItem()">إضافة صنف</button></div>
+        </template>
+        <table class="tbl" x-show="db.items.length">
+          <thead><tr><th>الصنف</th><th class="num">الرصيد</th></tr></thead>
+          <tbody>
+            <template x-for="i in stockList" :key="i.id">
+              <tr :style="i.active === false ? 'opacity:.5' : ''">
+                <td x-text="i.name"></td>
+                <td class="num"><span class="b" :class="i.qty < 0 ? 'rose' : ''" x-text="fmt(i.qty)"></span> <span class="muted small" x-text="i.unit"></span></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="row between"><h2 class="sec">آخر الحركات</h2><button class="btn sm" @click="tab = 'moves'">الكل</button></div>
+      <template x-for="m in db.moves.slice().sort((a,b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 5)" :key="'h' + m.id">
+        <button class="li full" style="width:100%;text-align:right;display:block" :class="m.type" @click="moveView = m">
+          <div class="row between">
+            <span class="chip" :class="m.type === 'in' ? 'c-in' : 'c-out'" x-text="(m.type === 'in' ? 'دخول ' : 'خروج ') + moveNo(m)"></span>
+            <span class="muted small b" x-text="m.date"></span>
+          </div>
+          <div class="small b mt" style="margin-top:6px" x-text="m.lines.map(l => itemName(l.itemId) + ' ' + fmt(l.qty) + ' ' + itemUnit(l.itemId)).join(' · ')"></div>
+        </button>
+      </template>
+      <div class="empty" x-show="!db.moves.length"><i class="fa-solid fa-right-left"></i>لا توجد حركات بعد</div>
+    </section>
+
+    <!-- ===== الحركات ===== -->
+    <section x-show="tab === 'moves'">
+      <div class="row between"><h2 class="sec" style="margin-top:4px">الحركات</h2>
+        <div class="row">
+          <button class="btn sm ok" @click="newMove('in')"><i class="fa-solid fa-plus"></i> دخول</button>
+          <button class="btn sm" style="background:#2563eb;color:#fff" @click="newMove('out')"><i class="fa-solid fa-minus"></i> خروج</button>
+        </div>
+      </div>
+      <div class="card stack">
+        <div class="seg">
+          <button :class="moveFilter.type === '' && 'on'" @click="moveFilter.type = ''">الكل</button>
+          <button :class="moveFilter.type === 'in' && 'on'" @click="moveFilter.type = 'in'">دخول</button>
+          <button :class="moveFilter.type === 'out' && 'on'" @click="moveFilter.type = 'out'">خروج</button>
+        </div>
+        <input class="inp sm" x-model="moveFilter.q" placeholder="بحث: رقم، صنف، عامل، سيارة...">
+        <div class="grid2">
+          <div><label class="lbl">من</label><input type="date" class="inp sm" x-model="moveFilter.from"></div>
+          <div><label class="lbl">إلى</label><input type="date" class="inp sm" x-model="moveFilter.to"></div>
+        </div>
+      </div>
+      <p class="small muted b" x-text="filteredMoves.length + ' حركة'"></p>
+      <template x-for="m in filteredMoves" :key="m.id">
+        <button class="li" style="width:100%;text-align:right;display:block" :class="m.type" @click="moveView = m">
+          <div class="row between">
+            <div class="row">
+              <span class="chip" :class="m.type === 'in' ? 'c-in' : 'c-out'" x-text="(m.type === 'in' ? 'دخول ' : 'خروج ') + moveNo(m)"></span>
+              <span class="chip c-mut" x-show="m.partyId && db.settings.partiesEnabled" x-text="partyName(m.partyId)"></span>
+            </div>
+            <span class="muted small b" x-text="m.date"></span>
+          </div>
+          <div class="small b" style="margin-top:6px" x-text="m.lines.map(l => itemName(l.itemId) + ' ' + fmt(l.qty) + ' ' + itemUnit(l.itemId)).join(' · ')"></div>
+          <div class="tiny muted b" style="margin-top:4px" x-show="m.workers.length">
+            <i class="fa-solid fa-people-carry-box"></i>
+            <span x-text="m.workers.map(w => workerName(w.workerId)).join('، ')"></span>
+            — <span class="rose" x-text="'مصروف ' + fmt(moveWorkersTotal(m))"></span>
+          </div>
+        </button>
+      </template>
+      <div class="empty" x-show="!filteredMoves.length"><i class="fa-solid fa-right-left"></i>لا توجد حركات</div>
+    </section>
+
+    <!-- ===== المصروفات ===== -->
+    <section x-show="tab === 'expenses'">
+      <div class="row between"><h2 class="sec" style="margin-top:4px">المصروفات</h2>
+        <button class="btn sm pri" @click="newExpense()"><i class="fa-solid fa-plus"></i> مصروف</button>
+      </div>
+      <div class="card stack">
+        <div class="seg">
+          <button :class="expFilter.kind === '' && 'on'" @click="expFilter.kind = ''">الكل</button>
+          <button :class="expFilter.kind === 'auto' && 'on'" @click="expFilter.kind = 'auto'">أجور الحركات</button>
+          <button :class="expFilter.kind === 'manual' && 'on'" @click="expFilter.kind = 'manual'">يدوية</button>
+        </div>
+        <input class="inp sm" x-model="expFilter.q" placeholder="بحث: بيان، تصنيف، عامل...">
+        <div class="grid2">
+          <div><label class="lbl">من</label><input type="date" class="inp sm" x-model="expFilter.from"></div>
+          <div><label class="lbl">إلى</label><input type="date" class="inp sm" x-model="expFilter.to"></div>
+        </div>
+      </div>
+      <div class="stat st-exp mt row between" style="text-align:right">
+        <div class="l" x-text="filteredExpenses.length + ' مصروف'"></div>
+        <div class="v" x-text="fmt(sumAmount(filteredExpenses))"></div>
+      </div>
+      <div class="mt"></div>
+      <template x-for="e in filteredExpenses" :key="e.id">
+        <div class="li" :class="e.auto ? 'auto' : 'exp'">
+          <div class="row between">
+            <div class="row wrapf">
+              <span class="chip" :class="e.auto ? 'c-auto' : 'c-rose'" x-text="e.category"></span>
+              <span class="chip c-mut" x-show="e.workerId" x-text="workerName(e.workerId)"></span>
+              <span class="chip c-auto" x-show="e.auto"><i class="fa-solid fa-link"></i> تلقائي</span>
+            </div>
+            <span class="b rose nowrap" x-text="fmt(e.amount)"></span>
+          </div>
+          <div class="small b" style="margin-top:6px" x-text="e.description"></div>
+          <div class="row between" style="margin-top:6px">
+            <span class="tiny muted b" x-text="e.date + ' · ' + e.user"></span>
+            <div class="row" x-show="isAdmin">
+              <button class="ibtn amber" @click="editExpense(e)" :title="e.auto ? 'تعديل الحركة' : 'تعديل'"><i class="fa-solid" :class="e.auto ? 'fa-right-left' : 'fa-pen'"></i></button>
+              <button class="ibtn rose" x-show="!e.auto" @click="deleteExpense(e)"><i class="fa-solid fa-trash"></i></button>
+            </div>
+          </div>
+        </div>
+      </template>
+      <div class="empty" x-show="!filteredExpenses.length"><i class="fa-solid fa-receipt"></i>لا توجد مصروفات</div>
+    </section>
+
+    <!-- ===== العمال ===== -->
+    <section x-show="tab === 'workers'">
+      <div class="row between"><h2 class="sec" style="margin-top:4px">العمال</h2>
+        <div class="row">
+          <button class="btn sm ok" @click="newPay('')"><i class="fa-solid fa-hand-holding-dollar"></i> صرف</button>
+          <button class="btn sm pri" @click="newWorker()"><i class="fa-solid fa-plus"></i> عامل</button>
+        </div>
+      </div>
+      <p class="small muted b" style="margin-top:0">أجر العامل في كل حركة يُسجَّل تلقائياً كمصروف ويُضاف لمستحقاته، و"صرف" يسجّل ما استلمه فعلاً.</p>
+      <template x-for="w in db.workers" :key="w.id">
+        <div class="li" :class="w.active === false && 'off'">
+          <div class="row between">
+            <button class="grow" style="text-align:right" @click="workerView = w.id">
+              <div class="b" x-text="w.name"></div>
+              <div class="tiny muted b" x-text="[w.job, w.phone, w.active === false ? 'موقوف' : ''].filter(Boolean).join(' · ') || '—'"></div>
+            </button>
+            <div style="text-align:left">
+              <div class="tiny muted b">الباقي له</div>
+              <div class="b" :class="workerAccount(w.id).due > 0 ? 'amber' : 'green'" x-text="fmt(workerAccount(w.id).due)"></div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px;justify-content:flex-end">
+            <button class="btn sm" @click="workerView = w.id"><i class="fa-solid fa-file-lines"></i> كشف حساب</button>
+            <button class="btn sm ok" @click="newPay(w.id)"><i class="fa-solid fa-hand-holding-dollar"></i> صرف</button>
+            <button class="ibtn amber" x-show="isAdmin" @click="editWorker(w)"><i class="fa-solid fa-pen"></i></button>
+            <button class="ibtn rose" x-show="isAdmin" @click="deleteWorker(w)"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>
+      </template>
+      <div class="empty" x-show="!db.workers.length"><i class="fa-solid fa-people-group"></i>لا يوجد عمال بعد</div>
+    </section>
+
+    <!-- ===== المزيد ===== -->
+    <section x-show="tab === 'more'">
+      <h2 class="sec" style="margin-top:4px">المزيد</h2>
+      <button class="menu-item" @click="tab = 'items'"><span class="ic"><i class="fa-solid fa-boxes-stacked"></i></span> الأصناف <span class="grow"></span><span class="chip c-mut" x-text="db.items.length"></span></button>
+      <button class="menu-item" x-show="db.settings.partiesEnabled" @click="tab = 'parties'"><span class="ic"><i class="fa-solid fa-address-book"></i></span> الموردين والعملاء <span class="grow"></span><span class="chip c-mut" x-text="db.parties.length"></span></button>
+      <button class="menu-item" @click="tab = 'reports'"><span class="ic"><i class="fa-solid fa-chart-column"></i></span> التقارير</button>
+      <button class="menu-item" @click="tab = 'settings'"><span class="ic"><i class="fa-solid fa-gear"></i></span> الإعدادات والنسخ الاحتياطي</button>
+      <p class="center tiny muted b mt" x-text="'خردة لايت ' + APP_VERSION"></p>
+    </section>
+
+    <!-- ===== الأصناف ===== -->
+    <section x-show="tab === 'items'">
+      <div class="row between"><h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> الأصناف</h2>
+        <button class="btn sm pri" @click="newItem()"><i class="fa-solid fa-plus"></i> صنف</button>
+      </div>
+      <template x-for="i in stockList" :key="i.id">
+        <div class="li row between" :class="i.active === false && 'off'">
+          <div class="grow">
+            <div class="b" x-text="i.name"></div>
+            <div class="tiny muted b" x-text="'الوحدة: ' + i.unit + (i.active === false ? ' · موقوف' : '')"></div>
+          </div>
+          <div class="b nowrap" x-text="fmt(i.qty) + ' ' + i.unit"></div>
+          <button class="ibtn amber" x-show="isAdmin" @click="editItem(i)"><i class="fa-solid fa-pen"></i></button>
+          <button class="ibtn rose" x-show="isAdmin" @click="deleteItem(i)"><i class="fa-solid fa-trash"></i></button>
+        </div>
+      </template>
+      <div class="empty" x-show="!db.items.length"><i class="fa-solid fa-box-open"></i>أضف الأصناف (حديد، نحاس، ألومنيوم، بلاستيك...)</div>
+    </section>
+
+    <!-- ===== الموردين والعملاء ===== -->
+    <section x-show="tab === 'parties'">
+      <div class="row between"><h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> الموردين والعملاء</h2>
+        <button class="btn sm pri" @click="newParty('مورد')"><i class="fa-solid fa-plus"></i> إضافة</button>
+      </div>
+      <p class="small muted b" style="margin-top:0">للتعريف فقط: من أين دخلت البضاعة وإلى أين خرجت (بدون حسابات مالية).</p>
+      <template x-for="p in db.parties" :key="p.id">
+        <div class="li">
+          <div class="row between">
+            <div class="grow">
+              <div class="b"><span x-text="p.name"></span> <span class="chip" :class="p.kind === 'مورد' ? 'c-in' : p.kind === 'عميل' ? 'c-out' : 'c-mut'" x-text="p.kind"></span></div>
+              <div class="tiny muted b" x-text="p.phone || '—'"></div>
+            </div>
+            <button class="ibtn amber" @click="editParty(p)"><i class="fa-solid fa-pen"></i></button>
+            <button class="ibtn rose" x-show="isAdmin" @click="deleteParty(p)"><i class="fa-solid fa-trash"></i></button>
+          </div>
+          <div class="tiny b" style="margin-top:6px" x-show="partyTotals(p.id).length">
+            <template x-for="t in partyTotals(p.id)" :key="t.itemId">
+              <span class="chip c-mut" style="margin:2px" x-text="itemName(t.itemId) + (t.in ? ' ↓' + fmt(t.in) : '') + (t.out ? ' ↑' + fmt(t.out) : '')"></span>
+            </template>
+          </div>
+        </div>
+      </template>
+      <div class="empty" x-show="!db.parties.length"><i class="fa-solid fa-address-book"></i>لا يوجد موردين أو عملاء</div>
+    </section>
+
+    <!-- ===== التقارير ===== -->
+    <section x-show="tab === 'reports'">
+      <h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> التقارير</h2>
+      <div class="card grid2">
+        <div><label class="lbl">من</label><input type="date" class="inp sm" x-model="rep.from"></div>
+        <div><label class="lbl">إلى</label><input type="date" class="inp sm" x-model="rep.to"></div>
+      </div>
+      <div class="grid3 mt">
+        <div class="stat st-in"><div class="v" x-text="report.inCount"></div><div class="l">حركات دخول</div></div>
+        <div class="stat st-out"><div class="v" x-text="report.outCount"></div><div class="l">حركات خروج</div></div>
+        <div class="stat st-exp"><div class="v" x-text="fmt(report.expTotal)"></div><div class="l">المصروفات</div></div>
+      </div>
+      <div class="grid2 mt">
+        <div class="stat st-amb"><div class="v" x-text="fmt(report.autoTotal)"></div><div class="l">منها أجور عمال الحركات</div></div>
+        <div class="stat" style="background:#ecfdf5;color:#065f46"><div class="v" x-text="fmt(report.paidTotal)"></div><div class="l">ما صُرف للعمال</div></div>
+      </div>
+
+      <h2 class="sec">حركة الأصناف</h2>
+      <div class="card">
+        <table class="tbl">
+          <thead><tr><th>الصنف</th><th class="num">دخل</th><th class="num">خرج</th><th class="num">الرصيد الحالي</th></tr></thead>
+          <tbody>
+            <template x-for="r in report.items" :key="r.name">
+              <tr><td x-text="r.name"></td><td class="num green" x-text="fmt(r.in)"></td><td class="num blue" x-text="fmt(r.out)"></td><td class="num" x-text="fmt(r.balance) + ' ' + r.unit"></td></tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="!report.items.length">لا توجد بيانات</div>
+      </div>
+
+      <h2 class="sec">المصروفات حسب التصنيف</h2>
+      <div class="card">
+        <table class="tbl">
+          <tbody>
+            <template x-for="r in report.byCat" :key="r.k">
+              <tr><td x-text="r.k"></td><td class="num rose" x-text="fmt(r.v)"></td></tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="!report.byCat.length">لا توجد مصروفات</div>
+      </div>
+
+      <h2 class="sec">أجور العمال في الفترة</h2>
+      <div class="card">
+        <table class="tbl">
+          <thead><tr><th>العامل</th><th class="num">عدد الحركات</th><th class="num">المبلغ</th></tr></thead>
+          <tbody>
+            <template x-for="r in report.byWorker" :key="r.name">
+              <tr><td x-text="r.name"></td><td class="num" x-text="r.count"></td><td class="num rose" x-text="fmt(r.amount)"></td></tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="!report.byWorker.length">لا توجد أجور</div>
+      </div>
+      <button class="btn dark full mt" @click="exportExcel()"><i class="fa-solid fa-file-excel"></i> تصدير كل البيانات Excel</button>
+    </section>
+
+    <!-- ===== الإعدادات ===== -->
+    <section x-show="tab === 'settings'">
+      <h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> الإعدادات</h2>
+
+      <div class="card">
+        <div class="row between">
+          <div class="grow">
+            <div class="b"><i class="fa-solid fa-address-book amber"></i> الموردين والعملاء</div>
+            <div class="tiny muted b">عند التفعيل يظهر اختيار المورد في حركة الدخول والعميل في حركة الخروج (اختياري في كل حركة).</div>
+          </div>
+          <button class="switch" :class="db.settings.partiesEnabled && 'on'" @click="isAdmin ? togglePartiesEnabled() : notify('للمدير فقط', 'error')" aria-label="تفعيل الموردين والعملاء"></button>
+        </div>
+      </div>
+
+      <div class="card stack" x-show="isAdmin">
+        <label class="lbl">اسم الشركة / المخزن</label>
+        <div class="row"><input class="inp grow" x-model="db.settings.companyName"><button class="btn pri" @click="saveCompanyName()">حفظ</button></div>
+      </div>
+
+      <div class="card stack" x-show="isAdmin">
+        <div class="row between"><div class="b"><i class="fa-solid fa-users amber"></i> المستخدمين</div><button class="btn sm pri" @click="newUser()"><i class="fa-solid fa-plus"></i> مستخدم</button></div>
+        <template x-for="u in db.users" :key="u.id">
+          <div class="row between" style="border-top:1px solid #f1f5f9;padding-top:8px">
+            <div class="grow"><span class="b" x-text="u.username"></span>
+              <span class="chip" :class="u.role === 'admin' ? 'c-auto' : 'c-mut'" x-text="u.role === 'admin' ? 'مدير' : 'موظف'"></span>
+              <span class="chip c-rose" x-show="u.active === false">موقوف</span>
+            </div>
+            <button class="ibtn amber" @click="editUser(u)"><i class="fa-solid fa-pen"></i></button>
+          </div>
+        </template>
+        <p class="tiny muted b" style="margin:0">الموظف: يسجّل الحركات والمصروفات والصرف للعمال. المدير فقط: التعديل والحذف، المستخدمين، الاسترجاع.</p>
+      </div>
+
+      <div class="card">
+        <button class="btn full" @click="pwf = {old:'', new1:'', new2:''}; modal = 'password'"><i class="fa-solid fa-key"></i> تغيير كلمة المرور</button>
+      </div>
+
+      <div class="card stack" x-show="isAdmin">
+        <div class="b"><i class="fa-solid fa-shield-halved amber"></i> النسخ الاحتياطي</div>
+        <p class="tiny muted b" style="margin:0">البيانات محفوظة على هذا الجهاز فقط. نزّل نسخة احتياطية باستمرار واحفظها في مكان آمن.
+          <span x-show="db.settings.lastBackup" x-text="'آخر نسخة: ' + (db.settings.lastBackup || '').slice(0, 16).replace('T', ' ')"></span></p>
+        <div class="grid2">
+          <button class="btn ok" @click="backup()"><i class="fa-solid fa-download"></i> نسخة احتياطية</button>
+          <label class="btn" style="cursor:pointer"><i class="fa-solid fa-upload"></i> استرجاع<input type="file" accept=".json,application/json" hidden @change="restore($event)"></label>
+        </div>
+        <button class="btn dark full" @click="exportExcel()"><i class="fa-solid fa-file-excel"></i> تصدير Excel</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- الشريط السفلي -->
+  <nav class="nav">
+    <div class="in">
+      <button :class="tab === 'home' && 'on'" @click="tab = 'home'"><i class="fa-solid fa-house"></i>الرئيسية</button>
+      <button :class="tab === 'moves' && 'on'" @click="tab = 'moves'"><i class="fa-solid fa-right-left"></i>الحركات</button>
+      <button :class="tab === 'expenses' && 'on'" @click="tab = 'expenses'"><i class="fa-solid fa-receipt"></i>المصروفات</button>
+      <button :class="tab === 'workers' && 'on'" @click="tab = 'workers'"><i class="fa-solid fa-people-carry-box"></i>العمال</button>
+      <button :class="['more','items','parties','reports','settings'].includes(tab) && 'on'" @click="tab = 'more'"><i class="fa-solid fa-ellipsis"></i>المزيد</button>
+    </div>
+  </nav>
+
+  <!-- ============ نافذة: حركة دخول / خروج ============ -->
+  <div class="overlay" x-show="modal === 'move' && mf" x-cloak @click.self="modal = ''">
+    <template x-if="mf">
+    <div class="sheet stack">
+      <div class="sheet-h">
+        <h3 :class="mf.type === 'in' ? 'green' : 'blue'">
+          <i class="fa-solid" :class="mf.type === 'in' ? 'fa-truck-ramp-box' : 'fa-truck-fast'"></i>
+          <span x-text="(mf.id ? 'تعديل ' : '') + (mf.type === 'in' ? 'حركة دخول' : 'حركة خروج') + (mf.id ? ' ' + moveNo(mf) : '')"></span>
+        </h3>
+        <button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="grid2">
+        <div><label class="lbl">التاريخ</label><input type="date" class="inp" x-model="mf.date"></div>
+        <div><label class="lbl">السيارة / السائق (اختياري)</label><input class="inp" x-model="mf.vehicle"></div>
+      </div>
+
+      <!-- المورد / العميل: يظهر فقط عند تفعيله من الإعدادات -->
+      <div x-show="db.settings.partiesEnabled">
+        <label class="lbl" x-text="mf.type === 'in' ? 'المورد (اختياري)' : 'العميل (اختياري)'"></label>
+        <div class="row">
+          <select class="inp grow" x-model="mf.partyId">
+            <option value="">— بدون —</option>
+            <template x-for="p in partiesFor(mf.type)" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === mf.partyId"></option></template>
+          </select>
+          <button class="ibtn amber" style="width:44px;height:44px" @click="quickParty()" title="إضافة جديد"><i class="fa-solid fa-plus"></i></button>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="row between"><span class="lbl" style="margin:0">الأصناف والكميات</span>
+          <button class="btn sm" @click="mf.lines.push({itemId:'', qty:''})"><i class="fa-solid fa-plus"></i> صنف</button></div>
+        <template x-for="(l, idx) in mf.lines" :key="idx">
+          <div class="row" style="margin-top:8px">
+            <select class="inp sm grow" x-model="l.itemId">
+              <option value="">اختر الصنف</option>
+              <template x-for="i in db.items.filter(i => i.active !== false || i.id === l.itemId)" :key="i.id"><option :value="i.id" x-text="i.name" :selected="i.id === l.itemId"></option></template>
+            </select>
+            <input class="inp sm" style="width:96px" type="number" inputmode="decimal" min="0" step="any" x-model="l.qty" placeholder="الكمية">
+            <span class="tiny muted b" style="width:34px" x-text="itemUnit(l.itemId)"></span>
+            <button class="ibtn rose" x-show="mf.lines.length > 1" @click="mf.lines.splice(idx, 1)"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+        </template>
+        <div class="tiny b muted" style="margin-top:6px" x-show="mf.type === 'out'">
+          <template x-for="l in mf.lines.filter(l => l.itemId)" :key="'s' + l.itemId">
+            <span style="margin-left:8px" x-text="'المتاح من ' + itemName(l.itemId) + ': ' + fmt(stockOf(l.itemId, mf.id))"></span>
+          </template>
+        </div>
+      </div>
+
+      <div class="box amb">
+        <div class="row between"><span class="lbl" style="margin:0"><i class="fa-solid fa-people-carry-box"></i> العمال وأجورهم (تُسجّل مصروفات تلقائياً)</span>
+          <button class="btn sm" @click="addWorkerLine()" :disabled="!activeWorkers.length"><i class="fa-solid fa-plus"></i> عامل</button></div>
+        <p class="tiny muted b" style="margin:6px 0 0" x-show="!activeWorkers.length">أضف العمال أولاً من تبويب العمال.</p>
+        <template x-for="(w, idx) in mf.workers" :key="idx">
+          <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #fcd34d">
+            <div class="row">
+              <select class="inp sm grow" x-model="w.workerId">
+                <option value="">اختر العامل</option>
+                <template x-for="x in db.workers.filter(x => x.active !== false || x.id === w.workerId)" :key="x.id"><option :value="x.id" x-text="x.name" :selected="x.id === w.workerId"></option></template>
+              </select>
+              <input class="inp sm" style="width:100px" x-model="w.task" placeholder="العمل" list="tasks">
+              <button class="ibtn rose" @click="mf.workers.splice(idx, 1)"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="row" style="margin-top:6px">
+              <div class="seg" style="padding:3px">
+                <button style="padding:5px 8px;font-size:12px" :class="w.mode === 'fixed' && 'on'" @click="w.mode = 'fixed'">مبلغ ثابت</button>
+                <button style="padding:5px 8px;font-size:12px" :class="w.mode === 'rate' && 'on'" @click="w.mode = 'rate'">بالوحدة</button>
+              </div>
+              <input x-show="w.mode === 'fixed'" class="inp sm grow" type="number" inputmode="decimal" min="0" step="any" x-model="w.amount" placeholder="المبلغ">
+              <input x-show="w.mode === 'rate'" class="inp sm grow" type="number" inputmode="decimal" min="0" step="any" x-model="w.rate" placeholder="أجر الوحدة">
+              <span class="b rose nowrap small" x-show="w.mode === 'rate'" x-text="'= ' + fmt(workerLineAmount(mf, w))"></span>
+            </div>
+            <div class="tiny muted b" style="margin-top:3px" x-show="w.mode === 'rate'" x-text="'أجر الوحدة × إجمالي الكمية (' + fmt(moveTotalQty(mf)) + ')'"></div>
+          </div>
+        </template>
+        <div class="row between b" style="margin-top:10px" x-show="mf.workers.length">
+          <span class="small">إجمالي مصروف العمال</span><span class="rose" x-text="fmt(moveWorkersTotal(mf))"></span>
+        </div>
+      </div>
+
+      <div><label class="lbl">ملاحظات</label><input class="inp" x-model="mf.notes"></div>
+      <button class="btn full" :class="mf.type === 'in' ? 'ok' : ''" :style="mf.type === 'out' ? 'background:#2563eb;color:#fff' : ''" @click="saveMove()"><i class="fa-solid fa-check"></i> حفظ الحركة</button>
+    </div>
+    </template>
+  </div>
+  <datalist id="tasks"><option value="تحميل"><option value="تنزيل"><option value="فرز"><option value="وزن"><option value="تقطيع"><option value="كبس"></datalist>
+
+  <!-- ============ نافذة: تفاصيل حركة ============ -->
+  <div class="overlay" x-show="moveView" x-cloak @click.self="moveView = null">
+    <template x-if="moveView">
+    <div class="sheet stack">
+      <div class="sheet-h">
+        <h3 :class="moveView.type === 'in' ? 'green' : 'blue'" x-text="(moveView.type === 'in' ? 'حركة دخول ' : 'حركة خروج ') + moveNo(moveView)"></h3>
+        <button class="ibtn" @click="moveView = null"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="row wrapf small b">
+        <span class="chip c-mut" x-text="moveView.date"></span>
+        <span class="chip c-mut" x-show="moveView.partyId" x-text="(moveView.type === 'in' ? 'المورد: ' : 'العميل: ') + partyName(moveView.partyId)"></span>
+        <span class="chip c-mut" x-show="moveView.vehicle" x-text="'السيارة: ' + moveView.vehicle"></span>
+        <span class="chip c-mut" x-text="'بواسطة ' + moveView.user"></span>
+        <span class="chip c-auto" x-show="moveView.updatedAt">معدّلة</span>
+      </div>
+      <div class="card">
+        <table class="tbl"><thead><tr><th>الصنف</th><th class="num">الكمية</th></tr></thead>
+          <tbody><template x-for="(l, i) in moveView.lines" :key="i"><tr><td x-text="itemName(l.itemId)"></td><td class="num" x-text="fmt(l.qty) + ' ' + itemUnit(l.itemId)"></td></tr></template></tbody>
+        </table>
+      </div>
+      <div class="card" x-show="moveView.workers.length">
+        <div class="lbl">العمال (مصروفات تلقائية)</div>
+        <table class="tbl"><tbody><template x-for="(w, i) in moveView.workers" :key="i">
+          <tr><td><span x-text="workerName(w.workerId)"></span> <span class="tiny muted" x-text="w.task"></span>
+            <span class="tiny muted" x-show="w.mode === 'rate'" x-text="'(' + fmt(w.rate) + ' للوحدة)'"></span></td>
+            <td class="num rose" x-text="fmt(w.amount)"></td></tr>
+        </template>
+        <tr><td class="b">الإجمالي</td><td class="num rose b" x-text="fmt(moveWorkersTotal(moveView))"></td></tr>
+        </tbody></table>
+      </div>
+      <p class="small b" x-show="moveView.notes" x-text="'ملاحظات: ' + moveView.notes"></p>
+      <div class="grid2" x-show="isAdmin">
+        <button class="btn pri" @click="editMove(moveView)"><i class="fa-solid fa-pen"></i> تعديل</button>
+        <button class="btn danger" @click="deleteMove(moveView)"><i class="fa-solid fa-trash"></i> حذف</button>
+      </div>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: مصروف ============ -->
+  <div class="overlay" x-show="modal === 'expense' && ef" x-cloak @click.self="modal = ''">
+    <template x-if="ef">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3 x-text="ef.id ? 'تعديل مصروف' : 'مصروف جديد'"></h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="grid2">
+        <div><label class="lbl">التاريخ</label><input type="date" class="inp" x-model="ef.date"></div>
+        <div><label class="lbl">المبلغ</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="ef.amount"></div>
+      </div>
+      <div><label class="lbl">التصنيف</label><input class="inp" x-model="ef.category" list="cats" placeholder="نقل، كهرباء، إيجار..."></div>
+      <datalist id="cats"><template x-for="c in expenseCategories" :key="c"><option :value="c"></option></template></datalist>
+      <div><label class="lbl">البيان</label><input class="inp" x-model="ef.description"></div>
+      <div><label class="lbl">عامل (اختياري — يُضاف لمستحقاته)</label>
+        <select class="inp" x-model="ef.workerId">
+          <option value="">— بدون —</option>
+          <template x-for="w in db.workers" :key="w.id"><option :value="w.id" x-text="w.name" :selected="w.id === ef.workerId"></option></template>
+        </select>
+      </div>
+      <button class="btn pri full" @click="saveExpense()"><i class="fa-solid fa-check"></i> حفظ</button>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: عامل ============ -->
+  <div class="overlay" x-show="modal === 'worker' && wf" x-cloak @click.self="modal = ''">
+    <template x-if="wf">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3 x-text="wf.id ? 'تعديل عامل' : 'عامل جديد'"></h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <div><label class="lbl">الاسم</label><input class="inp" x-model="wf.name"></div>
+      <div class="grid2">
+        <div><label class="lbl">المهنة</label><input class="inp" x-model="wf.job" placeholder="شيال، فرّاز..."></div>
+        <div><label class="lbl">التليفون</label><input class="inp" x-model="wf.phone" inputmode="tel"></div>
+      </div>
+      <div><label class="lbl">رصيد سابق مستحق له (اختياري)</label><input class="inp" type="number" inputmode="decimal" step="any" x-model="wf.opening"></div>
+      <div class="row between"><span class="b small">نشط</span><button class="switch" :class="wf.active !== false && 'on'" @click="wf.active = wf.active === false"></button></div>
+      <button class="btn pri full" @click="saveWorker()"><i class="fa-solid fa-check"></i> حفظ</button>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: كشف حساب عامل ============ -->
+  <div class="overlay" x-show="workerView" x-cloak @click.self="workerView = null">
+    <template x-if="workerView">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3 x-text="'كشف حساب: ' + workerName(workerView)"></h3><button class="ibtn" @click="workerView = null"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="grid3">
+        <div class="stat st-exp"><div class="v" x-text="fmt(workerAccount(workerView).earned)"></div><div class="l">المستحق</div></div>
+        <div class="stat st-in"><div class="v" x-text="fmt(workerAccount(workerView).paid)"></div><div class="l">المصروف له</div></div>
+        <div class="stat st-amb"><div class="v" x-text="fmt(workerAccount(workerView).due)"></div><div class="l">الباقي</div></div>
+      </div>
+      <button class="btn ok full" @click="const id = workerView; workerView = null; newPay(id)"><i class="fa-solid fa-hand-holding-dollar"></i> صرف للعامل</button>
+      <div class="card">
+        <table class="tbl">
+          <thead><tr><th>التاريخ</th><th>البيان</th><th class="num">له</th><th class="num">صُرف</th><th class="num">الرصيد</th></tr></thead>
+          <tbody>
+            <template x-for="(r, i) in workerStatement(workerView)" :key="i">
+              <tr>
+                <td class="tiny nowrap" x-text="r.date"></td>
+                <td class="small"><span x-text="r.text"></span>
+                  <button class="ibtn rose" style="width:24px;height:24px;font-size:10px" x-show="r.pay_id && isAdmin" @click="deletePay(r.pay_id)"><i class="fa-solid fa-trash"></i></button></td>
+                <td class="num rose" x-text="r.earn ? fmt(r.earn) : ''"></td>
+                <td class="num green" x-text="r.pay ? fmt(r.pay) : ''"></td>
+                <td class="num b" x-text="fmt(r.balance)"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <div class="empty" x-show="!workerStatement(workerView).length">لا توجد حركات</div>
+      </div>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: صرف لعامل ============ -->
+  <div class="overlay" x-show="modal === 'pay' && payf" x-cloak @click.self="modal = ''">
+    <template x-if="payf">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3>صرف مستحقات عامل</h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <div><label class="lbl">العامل</label>
+        <select class="inp" x-model="payf.workerId" @change="payf.amount = Math.max(workerAccount(payf.workerId).due, 0) || ''">
+          <option value="">اختر العامل</option>
+          <template x-for="w in db.workers" :key="w.id"><option :value="w.id" x-text="w.name + ' — الباقي ' + fmt(workerAccount(w.id).due)" :selected="w.id === payf.workerId"></option></template>
+        </select>
+      </div>
+      <div class="grid2">
+        <div><label class="lbl">التاريخ</label><input type="date" class="inp" x-model="payf.date"></div>
+        <div><label class="lbl">المبلغ</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="payf.amount"></div>
+      </div>
+      <div><label class="lbl">ملاحظات</label><input class="inp" x-model="payf.notes"></div>
+      <p class="tiny muted b" style="margin:0">الصرف لا يُضاف للمصروفات مرة أخرى؛ الأجر سُجّل مصروفاً وقت الحركة، والصرف يقلل المستحق فقط.</p>
+      <button class="btn ok full" @click="savePay()"><i class="fa-solid fa-check"></i> تسجيل الصرف</button>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: صنف ============ -->
+  <div class="overlay" x-show="modal === 'item' && itf" x-cloak @click.self="modal = ''">
+    <template x-if="itf">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3 x-text="itf.id ? 'تعديل صنف' : 'صنف جديد'"></h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <div><label class="lbl">اسم الصنف</label><input class="inp" x-model="itf.name" placeholder="حديد، نحاس أحمر، ألومنيوم..."></div>
+      <div class="grid2">
+        <div><label class="lbl">الوحدة</label><input class="inp" x-model="itf.unit" list="units"></div>
+        <div><label class="lbl">رصيد أول المدة</label><input class="inp" type="number" inputmode="decimal" step="any" x-model="itf.opening"></div>
+      </div>
+      <datalist id="units"><option value="كجم"><option value="طن"><option value="قطعة"><option value="شكارة"></datalist>
+      <div class="row between"><span class="b small">نشط</span><button class="switch" :class="itf.active !== false && 'on'" @click="itf.active = itf.active === false"></button></div>
+      <button class="btn pri full" @click="saveItem()"><i class="fa-solid fa-check"></i> حفظ</button>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: مورد / عميل ============ -->
+  <div class="overlay" x-show="modal === 'party' && pf" x-cloak @click.self="modal = _returnToMove ? 'move' : ''; _returnToMove = false">
+    <template x-if="pf">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3 x-text="pf.id ? 'تعديل' : 'إضافة مورد / عميل'"></h3><button class="ibtn" @click="modal = _returnToMove ? 'move' : ''; _returnToMove = false"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="seg">
+        <button :class="pf.kind === 'مورد' && 'on'" @click="pf.kind = 'مورد'">مورد</button>
+        <button :class="pf.kind === 'عميل' && 'on'" @click="pf.kind = 'عميل'">عميل</button>
+        <button :class="pf.kind === 'الاثنين' && 'on'" @click="pf.kind = 'الاثنين'">الاثنين</button>
+      </div>
+      <div><label class="lbl">الاسم</label><input class="inp" x-model="pf.name"></div>
+      <div><label class="lbl">التليفون</label><input class="inp" x-model="pf.phone" inputmode="tel"></div>
+      <button class="btn pri full" @click="saveParty()"><i class="fa-solid fa-check"></i> حفظ</button>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: مستخدم ============ -->
+  <div class="overlay" x-show="modal === 'user' && uf" x-cloak @click.self="modal = ''">
+    <template x-if="uf">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3 x-text="uf.id ? 'تعديل مستخدم' : 'مستخدم جديد'"></h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <div><label class="lbl">اسم المستخدم</label><input class="inp" x-model="uf.username" autocomplete="off"></div>
+      <div><label class="lbl" x-text="uf.id ? 'كلمة مرور جديدة (اتركها فارغة لعدم التغيير)' : 'كلمة المرور'"></label><input class="inp" type="password" x-model="uf.password" autocomplete="new-password"></div>
+      <div class="seg">
+        <button :class="uf.role === 'user' && 'on'" @click="uf.role = 'user'">موظف</button>
+        <button :class="uf.role === 'admin' && 'on'" @click="uf.role = 'admin'">مدير</button>
+      </div>
+      <div class="row between"><span class="b small">نشط</span><button class="switch" :class="uf.active !== false && 'on'" @click="uf.active = uf.active === false"></button></div>
+      <button class="btn pri full" @click="saveUser()"><i class="fa-solid fa-check"></i> حفظ</button>
+    </div>
+    </template>
+  </div>
+
+  <!-- ============ نافذة: كلمة المرور ============ -->
+  <div class="overlay" x-show="modal === 'password'" x-cloak @click.self="modal = ''">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3>تغيير كلمة المرور</h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <div><label class="lbl">الحالية</label><input class="inp" type="password" x-model="pwf.old"></div>
+      <div class="grid2">
+        <div><label class="lbl">الجديدة</label><input class="inp" type="password" x-model="pwf.new1"></div>
+        <div><label class="lbl">تأكيدها</label><input class="inp" type="password" x-model="pwf.new2"></div>
+      </div>
+      <button class="btn pri full" @click="changePassword()"><i class="fa-solid fa-check"></i> حفظ</button>
+    </div>
+  </div>
+</div>
+</template>
+
+<!-- تأكيد -->
+<div class="overlay" style="z-index:2000;align-items:center" x-show="confirmBox.show" x-cloak @click.self="confirmBox.show = false">
+  <div class="sheet stack" style="border-radius:24px;max-width:400px;margin:16px">
+    <p class="b center" x-text="confirmBox.text"></p>
+    <div class="grid2">
+      <button class="btn danger" @click="doConfirm()">تأكيد</button>
+      <button class="btn" @click="confirmBox.show = false">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
