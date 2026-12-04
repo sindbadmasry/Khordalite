@@ -1,15 +1,14 @@
 /* إعدادات خردة لايت
- * ضع هنا إعدادات مشروع Firebase (من Firebase Console ← Project settings ← Your apps ← Web app ← firebaseConfig)
- * أو أدخلها من شاشة الدخول ← "إعدادات الاتصال بـ Firebase".
- * لو تُركت فارغة يعمل التطبيق في الوضع التجريبي على الجهاز فقط.
+ * إعدادات مشروع Firebase (ليست سرية: الحماية من قواعد الأمان firestore.rules).
+ * يمكن تغييرها من شاشة الدخول ← "إعدادات الاتصال بـ Firebase" على أي جهاز.
  */
 window.KHORDALITE_CONFIG = {
   firebase: {
-    // apiKey: '',
-    // authDomain: '',
-    // projectId: '',
-    // storageBucket: '',
-    // messagingSenderId: '',
-    // appId: ''
+    apiKey: 'AIzaSyBLm7VhSlDFPa3IASY0WM-LWs-Hp9K4NFE',
+    authDomain: 'ma5zan-98b15.firebaseapp.com',
+    projectId: 'ma5zan-98b15',
+    storageBucket: 'ma5zan-98b15.firebasestorage.app',
+    messagingSenderId: '1036546093553',
+    appId: '1:1036546093553:web:189f4536331ece784ad450'
   }
 };
