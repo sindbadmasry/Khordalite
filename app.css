@@ -197,3 +197,6 @@ label.row { cursor: pointer; }
 .pd-sign div { text-align: center; }
 .pd-sign span { display: block; width: 160px; border-bottom: 1.5px dashed #64748b; margin-top: 34px; }
 .pd-foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid #e2e8f0; color: #94a3b8; font-size: 10px; text-align: center; }
+.btn.pdfb, .ibtn.pdfb { background: #fee2e2; color: #dc2626; }
+a.btn { text-decoration: none; }
+.pdf-render { position: fixed; top: 0; left: -10000px; width: 780px; background: #fff; z-index: -1; }

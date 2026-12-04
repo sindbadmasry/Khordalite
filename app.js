@@ -561,11 +561,6 @@ function khordaLite() {
       if (kind === 'entry') this.editEntry(rec);
       if (kind === 'transfer') this.deleteRecord('transfers', rec, 'التحويل');
     },
-    shareLedger() {
-      const text = this.ledgerText(1000);
-      if (navigator.share) navigator.share({ text }).catch(() => {});
-      else navigator.clipboard.writeText(text).then(() => this.notify('تم نسخ الكشف'));
-    },
 
     // ============ الخزائن ============
     cashboxRows(id) {
@@ -744,7 +739,7 @@ function khordaLite() {
     esc(t) { return String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); },
     // doc: { title, subtitle, info: [[label, value]], cards: [{label, value, color}], sections: [{title, cols: [{t, num}], rows: [[cell]], foot: [cell]}], notes, signatures }
     // cell: نص أو { v, c: 'g'|'r'|'b'|'a', bold }
-    printDoc(doc) {
+    printDoc(mode, doc) {
       // التواريخ تُعرض من اليسار لليمين داخل النص العربي
       const e = v => this.esc(v).replace(/(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)/g, '<bdi dir="ltr">$1</bdi>');
       const cell = (c, col, tag) => {
@@ -765,7 +760,8 @@ function khordaLite() {
           (sec.foot ? '<tfoot><tr>' + sec.foot.map((c, i) => cell(c, sec.cols[i], 'td')).join('') + '</tr></tfoot>' : '') + '</table>').join('') +
         (doc.notes ? '<p class="pd-notes">' + e(doc.notes) + '</p>' : '') +
         (doc.signatures ? '<div class="pd-sign">' + doc.signatures.map(x => '<div>' + e(x) + '<span></span></div>').join('') + '</div>' : '') +
-        '<div class="pd-foot">طُبع بتاريخ ' + e(todayStr() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')) + ' · بواسطة ' + e(this.me.name || this.me.email) + '</div></div>';
+        '<div class="pd-foot">صدر بتاريخ ' + e(todayStr() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')) + ' · بواسطة ' + e(this.me.name || this.me.email) + '</div></div>';
+      if (mode === 'pdf') return this.makePdf(html, doc.title);
       let area = document.getElementById('printArea');
       if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
       area.innerHTML = html;
@@ -776,11 +772,11 @@ function khordaLite() {
       Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => setTimeout(() => window.print(), 50));
     },
     balCell(b) { return { v: this.balText(b), c: Math.abs(b) < 0.005 ? '' : b > 0 ? 'g' : 'r', bold: true }; },
-    printLedger() {
+    printLedger(mode) {
       const L = this.ledger, rows = this.ledgerRows, isAcc = L.kind === 'account';
       const final = rows.length ? rows[rows.length - 1].balance : 0;
       const acc = isAcc ? this.byId('accounts', L.id) || {} : {};
-      this.printDoc({
+      return this.printDoc(mode, {
         title: isAcc ? 'كشف حساب: ' + acc.name : 'كشف خزنة: ' + this.cbName(L.id),
         subtitle: 'حتى ' + todayStr(),
         info: isAcc ? [['النوع', acc.kind], ['الهاتف', acc.phone]] : [],
@@ -796,9 +792,9 @@ function khordaLite() {
         }]
       });
     },
-    printMove(m) {
+    printMove(m, mode) {
       const hasValue = N(m.value) > 0;
-      this.printDoc({
+      return this.printDoc(mode, {
         title: 'سند ' + this.moveLabel(m.type) + ' رقم ' + this.moveNo(m),
         info: [['التاريخ', m.date], [m.type === 'in' ? 'المورد / الورشة' : 'العميل', this.accName(m.accountId)],
           [m.type === 'in' ? 'إلى مخزن' : 'من مخزن', this.multiWh || m.toWarehouseId ? this.whName(m.warehouseId) : ''], ['إلى مخزن', m.toWarehouseId ? this.whName(m.toWarehouseId) : ''],
@@ -812,15 +808,15 @@ function khordaLite() {
         }, {
           title: 'أجور النقل والعمال',
           cols: [{ t: 'العامل' }, { t: 'العمل' }, { t: 'الدفع' }, { t: 'المبلغ', num: true }],
-          rows: (m.workers || []).map(w => [this.accName(w.accountId), w.task + (w.mode === 'pack' ? ' (' + this.fmt(w.rate) + ' للعبوة)' : ''), w.paid ? 'مدفوع' : 'على الحساب', { v: this.fmt(w.amount), c: 'r' }])
+          rows: (m.workers || []).map(w => [this.accName(w.accountId), w.task + (w.mode === 'pack' ? ' – ' + this.fmt(w.rate) + ' للعبوة' : ''), w.paid ? 'مدفوع' : 'على الحساب', { v: this.fmt(w.amount), c: 'r' }])
         }],
         notes: m.notes ? 'ملاحظات: ' + m.notes : '',
         signatures: m.type === 'transfer' ? ['توقيع المُرسِل', 'توقيع المُستلِم'] : ['توقيع المستلم', 'توقيع المسلِّم']
       });
     },
-    printInventory() {
+    printInventory(mode) {
       const whs = this.invWhs, multi = whs.length > 1, rows = this.invTable;
-      this.printDoc({
+      return this.printDoc(mode, {
         title: 'جرد المخزون',
         subtitle: 'حتى ' + this.inv.upto,
         info: [['المخزن', this.inv.wh ? this.whName(this.inv.wh) : 'كل المخازن'], ['الصنف', this.inv.item ? this.itemName(this.inv.item) : 'كل الأصناف']],
@@ -832,9 +828,9 @@ function khordaLite() {
         signatures: ['أمين المخزن', 'المراجع']
       });
     },
-    printReport() {
+    printReport(mode) {
       const r = this.report;
-      this.printDoc({
+      return this.printDoc(mode, {
         title: 'تقرير الفترة', subtitle: 'من ' + (this.rep.from || 'البداية') + ' إلى ' + (this.rep.to || todayStr()),
         cards: [
           { label: 'حركات استلام', value: r.counts.in, color: 'g' }, { label: 'حركات بيع', value: r.counts.out, color: 'b' },
@@ -843,7 +839,7 @@ function khordaLite() {
         ],
         sections: [
           { title: 'حركة الأصناف', cols: [{ t: 'الصنف' }, { t: 'استلام', num: true }, { t: 'بيع', num: true }, { t: 'نقل', num: true }],
-            rows: r.items.map(x => [x.name, { v: this.fmt(x.in) + (x.inPacks ? ' (' + this.fmt(x.inPacks) + ' عبوة)' : ''), c: 'g' }, { v: this.fmt(x.out) + (x.outPacks ? ' (' + this.fmt(x.outPacks) + ' عبوة)' : ''), c: 'b' }, this.fmt(x.tr)]) },
+            rows: r.items.map(x => [x.name, { v: this.fmt(x.in) + (x.inPacks ? ' قطعة – ' + this.fmt(x.inPacks) + ' عبوة' : ''), c: 'g' }, { v: this.fmt(x.out) + (x.outPacks ? ' قطعة – ' + this.fmt(x.outPacks) + ' عبوة' : ''), c: 'b' }, this.fmt(x.tr)]) },
           { title: 'الاستلام حسب المورد / الورشة', cols: [{ t: 'الحساب' }, { t: 'مرات', num: true }, { t: 'عبوات', num: true }, { t: 'القيمة', num: true }],
             rows: r.receipts.map(x => [x.name, x.count, this.fmt(x.packs), { v: this.fmt(x.value), bold: true }]) },
           { title: 'المصروفات حسب التصنيف', cols: [{ t: 'التصنيف' }, { t: 'المبلغ', num: true }],
@@ -853,9 +849,9 @@ function khordaLite() {
         ]
       });
     },
-    printAccounts() {
+    printAccounts(mode) {
       const list = this.accountList;
-      this.printDoc({
+      return this.printDoc(mode, {
         title: 'أرصدة الحسابات' + (this.accFilter.kind ? ' — ' + this.accFilter.kind : ''), subtitle: 'حتى ' + todayStr(),
         cards: [{ label: 'مستحقات لنا', value: this.fmt(this.totals.receivable), color: 'g' }, { label: 'مستحقات علينا', value: this.fmt(this.totals.payable), color: 'r' }],
         sections: [{ cols: [{ t: 'الاسم' }, { t: 'النوع' }, { t: 'الهاتف' }, { t: 'عليه', num: true }, { t: 'له', num: true }],
@@ -863,9 +859,9 @@ function khordaLite() {
           foot: [{ v: 'الإجمالي', bold: true }, '', '', { v: this.fmt(list.reduce((s, a) => s + (a.balance > 0 ? a.balance : 0), 0)), c: 'g', bold: true }, { v: this.fmt(list.reduce((s, a) => s + (a.balance < 0 ? -a.balance : 0), 0)), c: 'r', bold: true }] }]
       });
     },
-    printExpenses() {
+    printExpenses(mode) {
       const list = this.filteredExpenses, f = this.expFilter;
-      this.printDoc({
+      return this.printDoc(mode, {
         title: 'المصروفات' + (f.cat ? ' — ' + f.cat : ''), subtitle: (f.from || f.to) ? 'من ' + (f.from || 'البداية') + ' إلى ' + (f.to || todayStr()) : 'كل الفترات',
         cards: [{ label: 'عدد المصروفات', value: list.length, color: 'b' }, { label: 'الإجمالي', value: this.fmt(this.sum(list)), color: 'r' }],
         sections: [{ cols: [{ t: 'التاريخ' }, { t: 'التصنيف' }, { t: 'البيان' }, { t: 'الحساب' }, { t: 'الدفع' }, { t: 'المبلغ', num: true }],
@@ -874,51 +870,71 @@ function khordaLite() {
       });
     },
 
-    // ============ واتساب ============
-    waPhone(phone) {
-      let d = String(phone || '').replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '');
-      if (d.startsWith('00')) d = d.slice(2);
-      if (/^01\d{9}$/.test(d)) d = '2' + d;          // رقم مصري محلي
-      return d.length >= 10 ? d : '';
+    // ============ ملف PDF للمشاركة (واتساب وغيره) ============
+    pdfReady: null,
+    loadScript(src) {
+      return new Promise((ok, fail) => {
+        if (document.querySelector('script[src="' + src + '"]')) return ok();
+        const sc = document.createElement('script');
+        sc.src = src; sc.onload = ok; sc.onerror = () => fail(new Error('تعذّر تحميل أداة PDF'));
+        document.head.appendChild(sc);
+      });
     },
-    waOpen(text, phone) {
-      const num = this.waPhone(phone);
-      window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(text), '_blank');
+    async makePdf(html, title) {
+      if (this.busy) return;
+      this.busy = true;
+      const box = document.createElement('div');
+      box.className = 'pdf-render';
+      box.innerHTML = html;
+      document.body.appendChild(box);
+      try {
+        await this.loadScript('vendor/html2pdf/html2pdf.bundle.min.js');
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        // أداة PDF تُسقط المسافات بين الكلمات العربية: نضع كل كلمة في عنصر مستقل ليحدد المتصفح مكانها
+        const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) if (/\S/.test(walker.currentNode.nodeValue) && /\s/.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+        nodes.forEach(n => {
+          const frag = document.createDocumentFragment();
+          n.nodeValue.split(/(\s+)/).forEach(part => {
+            if (!part) return;
+            if (/^\s+$/.test(part)) { const g = document.createElement('span'); g.textContent = '\u00a0'; frag.appendChild(g); }
+            else { const sp = document.createElement('span'); sp.textContent = part; frag.appendChild(sp); }
+          });
+          n.parentNode.replaceChild(frag, n);
+        });
+        await Promise.all([...box.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; })));
+        const blob = await html2pdf().set({
+          margin: [8, 8, 10, 8],
+          image: { type: 'jpeg', quality: 0.95 },
+          html2canvas: { scale: 2, backgroundColor: '#ffffff', useCORS: true },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.pd-card', '.pd-sign', 'h3', '.pd-head'] }
+        }).from(box.firstElementChild).outputPdf('blob');
+        const name = String(title || 'تقرير').replace(/[\\/:*?"<>|]+/g, '-').trim() + ' ' + todayStr() + '.pdf';
+        const file = new File([blob], name, { type: 'application/pdf' });
+        if (this.pdfReady && this.pdfReady.url) URL.revokeObjectURL(this.pdfReady.url);
+        this.pdfReady = { file, name, title, url: URL.createObjectURL(blob), canShare: !!(navigator.canShare && navigator.canShare({ files: [file] })) };
+        this.modal = this.modal || '';
+        this._pdfBack = this.modal;
+        this.modal = 'pdf';
+      } catch (e) {
+        this.notify('تعذّر إنشاء ملف PDF: ' + (e.message || e), 'error');
+      } finally {
+        box.remove();
+        this.busy = false;
+      }
     },
-    ledgerText(limit = 25) {
-      const L = this.ledger, rows = this.ledgerRows, isAcc = L.kind === 'account';
-      const final = rows.length ? rows[rows.length - 1].balance : 0;
-      const shown = rows.slice(-limit);
-      return ['*' + this.companyName + '*', '*' + (isAcc ? 'كشف حساب: ' + this.accName(L.id) : 'كشف خزنة: ' + this.cbName(L.id)) + '*', 'حتى ' + todayStr(), '',
-        ...(rows.length > shown.length ? ['… (آخر ' + shown.length + ' حركة)'] : []),
-        ...shown.map(r => '▫️ ' + (r.date || 'سابق') + ' | ' + r.desc + ' | ' + (r.a ? (isAcc ? 'عليه ' : 'وارد ') + this.fmt(r.a) : '') + (r.a && r.b ? ' / ' : '') + (r.b ? (isAcc ? 'له ' : 'منصرف ') + this.fmt(r.b) : '')),
-        '', '*الرصيد: ' + (isAcc ? this.balText(final) : this.fmt(final)) + '*'].join('\n');
+    async sharePdf() {
+      const p = this.pdfReady;
+      try {
+        await navigator.share({ files: [p.file], title: p.title });
+      } catch (e) {
+        if (e.name !== 'AbortError') this.notify('تعذّرت المشاركة، استخدم "تنزيل" ثم أرسل الملف', 'error');
+      }
     },
-    waLedger() {
-      const acc = this.ledger.kind === 'account' ? this.byId('accounts', this.ledger.id) : null;
-      this.waOpen(this.ledgerText(), acc && acc.phone);
-    },
-    moveText(m) {
-      return ['*' + this.companyName + '*', '*' + this.moveLabel(m.type) + ' ' + this.moveNo(m) + '*', 'التاريخ: ' + m.date,
-        ...(m.accountId ? [(m.type === 'in' ? 'المورد: ' : 'العميل: ') + this.accName(m.accountId)] : []),
-        ...(m.toWarehouseId ? ['من ' + this.whName(m.warehouseId) + ' إلى ' + this.whName(m.toWarehouseId)] : []), '',
-        ...m.lines.map(l => '▫️ ' + this.itemName(l.itemId) + ': ' + this.fmt(l.packs) + ' ' + this.packLabel(l.itemId) + ' × ' + this.fmt(l.perPack) + ' = ' + this.fmt(l.qty) + (N(l.value) ? ' — ' + this.fmt(l.value) : '')),
-        ...(N(m.value) ? ['', '*الإجمالي: ' + this.fmt(m.value) + '*'] : []),
-        ...(m.notes ? ['ملاحظات: ' + m.notes] : [])].join('\n');
-    },
-    waMove(m) { const a = this.byId('accounts', m.accountId); this.waOpen(this.moveText(m), a && a.phone); },
-    waInventory() {
-      const rows = this.invTable;
-      this.waOpen(['*' + this.companyName + '*', '*جرد المخزون*' + (this.inv.wh ? ' — ' + this.whName(this.inv.wh) : ''), 'حتى ' + this.inv.upto, '',
-        ...rows.map(r => '▫️ ' + r.name + ': ' + this.fmt(r.total) + ' ' + r.unit + (r.packs !== '' ? ' (' + this.invPackText(r) + ')' : ''))].join('\n'));
-    },
-    waReport() {
-      const r = this.report;
-      this.waOpen(['*' + this.companyName + '*', '*تقرير من ' + (this.rep.from || 'البداية') + ' إلى ' + (this.rep.to || todayStr()) + '*', '',
-        'استلام: ' + r.counts.in + ' حركة بقيمة ' + this.fmt(r.inValue), 'بيع: ' + r.counts.out + ' حركة بقيمة ' + this.fmt(r.outValue),
-        'المصروفات: ' + this.fmt(r.expTotal), '', '*المصروفات حسب التصنيف*', ...r.byCat.map(x => '▫️ ' + x.k + ': ' + this.fmt(x.v)),
-        '', '*حركة الأصناف*', ...r.items.map(x => '▫️ ' + x.name + ': استلام ' + this.fmt(x.in) + ' / بيع ' + this.fmt(x.out))].join('\n'));
-    },
+    downloadPdf() { const p = this.pdfReady; const a = document.createElement('a'); a.href = p.url; a.download = p.name; document.body.appendChild(a); a.click(); a.remove(); },
+    closePdf() { this.modal = this._pdfBack && this._pdfBack !== 'pdf' ? this._pdfBack : ''; },
 
     // ============ نسخ احتياطي وتصدير ============
     stamp() { const d = new Date(); return todayStr() + '_' + String(d.getHours()).padStart(2, '0') + '-' + String(d.getMinutes()).padStart(2, '0'); },

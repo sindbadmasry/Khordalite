@@ -215,6 +215,7 @@
       <div class="row between"><h2 class="sec" style="margin-top:4px">الحسابات</h2>
         <div class="row">
           <button class="ibtn" @click="printAccounts()" title="طباعة الأرصدة"><i class="fa-solid fa-print"></i></button>
+          <button class="ibtn pdfb" @click="printAccounts('pdf')" title="مشاركة PDF"><i class="fa-solid fa-file-pdf"></i></button>
           <button class="btn sm dark" x-show="isAdmin" @click="openPayroll()"><i class="fa-solid fa-money-check-dollar"></i> رواتب</button>
           <button class="btn sm pri" @click="newAccount(accFilter.kind || 'مورد')"><i class="fa-solid fa-plus"></i> حساب</button>
         </div>
@@ -318,7 +319,7 @@
         </div>
       </div>
       <div class="stat st-exp mt row between" style="text-align:right"><div class="l" x-text="filteredExpenses.length + ' مصروف'"></div>
-        <div class="row"><span class="v" x-text="fmt(sum(filteredExpenses))"></span><button class="ibtn" @click="printExpenses()" title="طباعة"><i class="fa-solid fa-print"></i></button></div></div>
+        <div class="row"><span class="v" x-text="fmt(sum(filteredExpenses))"></span><button class="ibtn" @click="printExpenses()" title="طباعة"><i class="fa-solid fa-print"></i></button><button class="ibtn pdfb" @click="printExpenses('pdf')" title="مشاركة PDF"><i class="fa-solid fa-file-pdf"></i></button></div></div>
       <div class="mt"></div>
       <template x-for="e in filteredExpenses" :key="e.id">
         <div class="li" :class="e.auto ? 'auto' : 'exp'">
@@ -410,7 +411,7 @@
       <div class="row between"><h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'home'"><i class="fa-solid fa-arrow-right"></i></button> جرد الأصناف</h2>
         <div class="row">
           <button class="btn sm" @click="printInventory()"><i class="fa-solid fa-print"></i> طباعة</button>
-          <button class="btn sm wa" @click="waInventory()"><i class="fa-brands fa-whatsapp"></i></button>
+          <button class="btn sm pdfb" @click="printInventory('pdf')"><i class="fa-solid fa-file-pdf"></i> PDF</button>
         </div>
       </div>
       <div class="card stack">
@@ -445,7 +446,8 @@
     <!-- ===== التقارير ===== -->
     <section x-show="tab === 'reports'">
       <div class="row between"><h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> التقارير</h2>
-        <button class="btn sm" @click="printReport()"><i class="fa-solid fa-print"></i> طباعة</button></div>
+        <div class="row"><button class="btn sm" @click="printReport()"><i class="fa-solid fa-print"></i> طباعة</button>
+        <button class="btn sm pdfb" @click="printReport('pdf')"><i class="fa-solid fa-file-pdf"></i> PDF</button></div></div>
       <div class="card grid2">
         <div><label class="lbl">من</label><input type="date" class="inp sm" x-model="rep.from"></div>
         <div><label class="lbl">إلى</label><input type="date" class="inp sm" x-model="rep.to"></div>
@@ -498,7 +500,7 @@
       </div>
       <div class="grid3 mt">
         <button class="btn pri" @click="printReport()"><i class="fa-solid fa-print"></i> طباعة</button>
-        <button class="btn wa" @click="waReport()"><i class="fa-brands fa-whatsapp"></i> واتساب</button>
+        <button class="btn pdfb" @click="printReport('pdf')"><i class="fa-solid fa-file-pdf"></i> مشاركة PDF</button>
         <button class="btn dark" @click="exportExcel()"><i class="fa-solid fa-file-excel"></i> Excel</button>
       </div>
     </section>
@@ -716,7 +718,7 @@
       <p class="small b" x-show="moveView.notes" x-text="'ملاحظات: ' + moveView.notes"></p>
       <div class="grid2">
         <button class="btn" @click="printMove(moveView)"><i class="fa-solid fa-print"></i> طباعة السند</button>
-        <button class="btn wa" @click="waMove(moveView)"><i class="fa-brands fa-whatsapp"></i> واتساب</button>
+        <button class="btn pdfb" @click="printMove(moveView, 'pdf')"><i class="fa-solid fa-file-pdf"></i> مشاركة PDF</button>
       </div>
       <div class="grid2" x-show="isAdmin">
         <button class="btn pri" @click="editMove(moveView)"><i class="fa-solid fa-pen"></i> تعديل</button>
@@ -734,10 +736,9 @@
         <h3 x-text="ledger.kind === 'account' ? 'كشف حساب: ' + accName(ledger.id) : 'كشف خزنة: ' + cbName(ledger.id)"></h3>
         <button class="ibtn" @click="ledger = null"><i class="fa-solid fa-xmark"></i></button>
       </div>
-      <div class="grid3">
+      <div class="grid2">
         <button class="btn sm" @click="printLedger()"><i class="fa-solid fa-print"></i> طباعة</button>
-        <button class="btn sm wa" @click="waLedger()"><i class="fa-brands fa-whatsapp"></i> واتساب</button>
-        <button class="btn sm" @click="shareLedger()"><i class="fa-solid fa-share-nodes"></i> مشاركة</button>
+        <button class="btn sm pdfb" @click="printLedger('pdf')"><i class="fa-solid fa-file-pdf"></i> مشاركة PDF</button>
       </div>
       <template x-if="ledger.kind === 'account'">
         <div class="stack">
@@ -983,6 +984,23 @@
   </div>
 </div>
 </template>
+
+<div class="overlay" style="z-index:2100;align-items:center" x-show="modal === 'pdf' && pdfReady" x-cloak @click.self="closePdf()">
+  <template x-if="pdfReady">
+  <div class="sheet stack" style="border-radius:24px;max-width:420px;margin:16px">
+    <div class="center"><i class="fa-solid fa-file-pdf" style="font-size:46px;color:#dc2626"></i>
+      <p class="b" style="margin:8px 0 0">ملف PDF جاهز</p>
+      <p class="tiny muted b" style="margin:2px 0 0" x-text="pdfReady.name"></p></div>
+    <button class="btn full wa" x-show="pdfReady.canShare" @click="sharePdf()"><i class="fa-brands fa-whatsapp"></i> مشاركة (واتساب وغيره)</button>
+    <p class="tiny muted b center" style="margin:0" x-show="!pdfReady.canShare">هذا الجهاز لا يدعم المشاركة المباشرة للملفات؛ نزّل الملف ثم أرسله من واتساب.</p>
+    <div class="grid2">
+      <button class="btn" @click="downloadPdf()"><i class="fa-solid fa-download"></i> تنزيل</button>
+      <a class="btn" :href="pdfReady.url" target="_blank"><i class="fa-solid fa-eye"></i> عرض</a>
+    </div>
+    <button class="btn sm" @click="closePdf()">إغلاق</button>
+  </div>
+  </template>
+</div>
 
 <div class="overlay" style="z-index:2000;align-items:center" x-show="confirmBox.show" x-cloak @click.self="confirmBox.show = false">
   <div class="sheet stack" style="border-radius:24px;max-width:400px;margin:16px">
