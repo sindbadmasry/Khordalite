@@ -1,8 +1,8 @@
 /* خردة لايت — مخازن + حسابات بدون أرباح وبدون فواتير
- * - الحركات: استلام / تسليم / نقل بين المخازن، بالعبوات (عدد العبوات × قطع العبوة) وسعر القطعة اختياري.
- * - قيمة الحركة تُسجَّل في حساب الطرف (المورد له / العميل عليه).
+ * - الحركات: استلام / بيع / نقل بين المخازن، بالعبوات (عدد العبوات × قطع العبوة) وسعر القطعة اختياري.
+ * - قيمة الحركة تُسجَّل في حساب الطرف (للمورد / على العميل).
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
- * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب له / عليه، سندات قبض وصرف، قيود يدوية، رواتب.
+ * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
 const APP_VERSION = '2.0.0';
 const ACCOUNT_KINDS = ['عميل', 'مورد', 'ورشة', 'عامل'];
@@ -175,8 +175,8 @@ function khordaLite() {
     accName(id) { const a = this.byId('accounts', id); return a ? a.name : ''; },
     whName(id) { const w = this.byId('warehouses', id); return w ? w.name : '—'; },
     cbName(id) { const c = this.byId('cashboxes', id); return c ? c.name : '—'; },
-    moveNo(m) { return ({ in: 'س-', out: 'ت-', transfer: 'ن-' }[m.type] || '') + m.no; },
-    moveLabel(type) { return { in: 'استلام', out: 'تسليم', transfer: 'نقل' }[type]; },
+    moveNo(m) { return ({ in: 'س-', out: 'ب-', transfer: 'ن-' }[m.type] || '') + m.no; },
+    moveLabel(type) { return { in: 'استلام', out: 'بيع', transfer: 'نقل' }[type]; },
     get multiWh() { return this.data.warehouses.length > 1; },
     get multiCb() { return this.data.cashboxes.length > 1; },
     get defaultWh() { return (this.data.warehouses[0] || {}).id || ''; },
@@ -417,7 +417,7 @@ function khordaLite() {
       if (N(f.amount) <= 0) return this.notify('أدخل المبلغ', 'error');
       if (!(f.notes || '').trim()) return this.notify('اكتب البيان', 'error');
       const rec = { id: f.id || rid('Q'), date: f.date || todayStr(), accountId: f.accountId, side: f.side, amount: R(N(f.amount)), notes: f.notes.trim(), user: f.user || this.me.email, createdAt: f.createdAt || new Date().toISOString() };
-      this.run(() => this.commit([{ op: 'set', col: 'entries', rec }]), 'تم حفظ القيد').then(r => { if (r !== false) this.modal = ''; });
+      this.run(() => this.commit([{ op: 'set', col: 'entries', rec }]), 'تم حفظ التسوية').then(r => { if (r !== false) this.modal = ''; });
     },
     newTransfer() {
       if (!this.multiCb) return this.notify('أضف خزنة ثانية أولاً', 'error');
@@ -436,7 +436,7 @@ function khordaLite() {
     },
 
     // ============ الحسابات ============
-    // الرصيد = عليه − له  (موجب: عليه لنا ، سالب: له عندنا)
+    // الرصيد = عليه − له  (موجب: مستحق لنا ، سالب: مستحق علينا)
     accountRows(id) {
       const acc = this.byId('accounts', id) || {};
       const rows = [];
@@ -455,7 +455,7 @@ function khordaLite() {
         a: v.type === 'صرف' ? N(v.amount) : 0, b: v.type === 'قبض' ? N(v.amount) : 0, ref: { kind: 'voucher', rec: v }
       }));
       this.data.entries.filter(e => e.accountId === id).forEach(e => rows.push({
-        date: e.date, desc: 'قيد: ' + e.notes, a: e.side === 'عليه' ? N(e.amount) : 0, b: e.side === 'له' ? N(e.amount) : 0, ref: { kind: 'entry', rec: e }
+        date: e.date, desc: 'تسوية: ' + e.notes, a: e.side === 'عليه' ? N(e.amount) : 0, b: e.side === 'له' ? N(e.amount) : 0, ref: { kind: 'entry', rec: e }
       }));
       rows.sort((x, y) => (x.date || '').localeCompare(y.date || ''));
       let bal = 0;
@@ -463,7 +463,7 @@ function khordaLite() {
       return rows;
     },
     accountBalance(id) { const r = this.accountRows(id); return r.length ? r[r.length - 1].balance : 0; },
-    balText(b) { return Math.abs(b) < 0.005 ? 'خالص' : (b > 0 ? 'عليه ' : 'له ') + this.fmt(Math.abs(b)); },
+    balText(b) { return Math.abs(b) < 0.005 ? 'لا يوجد رصيد' : (b > 0 ? 'عليه ' : 'له ') + this.fmt(Math.abs(b)); },
     balClass(b) { return Math.abs(b) < 0.005 ? 'muted' : b > 0 ? 'green' : 'rose'; },
     get accountList() {
       const f = this.accFilter, q = f.q.trim();
@@ -552,7 +552,7 @@ function khordaLite() {
     cashboxRows(id) {
       const cb = this.byId('cashboxes', id) || {};
       const rows = [];
-      if (N(cb.opening)) rows.push({ date: '', desc: 'رصيد افتتاحي', a: Math.max(N(cb.opening), 0), b: Math.max(-N(cb.opening), 0) });
+      if (N(cb.opening)) rows.push({ date: '', desc: 'رصيد سابق', a: Math.max(N(cb.opening), 0), b: Math.max(-N(cb.opening), 0) });
       this.data.vouchers.filter(v => v.cashboxId === id).forEach(v => rows.push({ date: v.date, desc: 'سند ' + v.type + ' - ' + this.accName(v.accountId) + (v.notes ? ' (' + v.notes + ')' : ''), a: v.type === 'قبض' ? N(v.amount) : 0, b: v.type === 'صرف' ? N(v.amount) : 0, ref: { kind: 'voucher', rec: v } }));
       this.data.expenses.filter(e => e.cashboxId === id).forEach(e => rows.push({ date: e.date, desc: 'مصروف ' + e.category + ': ' + e.description + (e.accountId ? ' — ' + this.accName(e.accountId) : ''), a: 0, b: N(e.amount), ref: { kind: 'expense', rec: e } }));
       this.data.transfers.forEach(t => {
@@ -751,10 +751,10 @@ function khordaLite() {
         'السيارة': m.vehicle || '', 'ملاحظات': m.notes || '', 'المستخدم': m.user
       })));
       add(mv, 'الحركات');
-      add(this.data.expenses.slice().sort((a, b) => a.date.localeCompare(b.date)).map(e => ({ 'التاريخ': e.date, 'التصنيف': e.category, 'البيان': e.description, 'المبلغ': e.amount, 'الحساب': this.accName(e.accountId), 'الخزنة': e.cashboxId ? this.cbName(e.cashboxId) : 'آجل', 'تلقائي': e.auto ? 'نعم' : '' })), 'المصروفات');
+      add(this.data.expenses.slice().sort((a, b) => a.date.localeCompare(b.date)).map(e => ({ 'التاريخ': e.date, 'التصنيف': e.category, 'البيان': e.description, 'المبلغ': e.amount, 'الحساب': this.accName(e.accountId), 'الدفع': e.cashboxId ? this.cbName(e.cashboxId) : 'على الحساب', 'تلقائي': e.auto ? 'نعم' : '' })), 'المصروفات');
       add(this.data.vouchers.map(v => ({ 'التاريخ': v.date, 'النوع': v.type, 'الحساب': this.accName(v.accountId), 'الخزنة': this.cbName(v.cashboxId), 'المبلغ': v.amount, 'ملاحظات': v.notes })), 'السندات');
-      add(this.data.entries.map(e => ({ 'التاريخ': e.date, 'الحساب': this.accName(e.accountId), 'الجانب': e.side, 'المبلغ': e.amount, 'البيان': e.notes })), 'القيود');
-      add(this.data.accounts.map(a => { const b = this.accountBalance(a.id); return { 'الاسم': a.name, 'النوع': a.kind, 'التليفون': a.phone, 'عليه': b > 0 ? b : '', 'له': b < 0 ? -b : '' }; }), 'الحسابات');
+      add(this.data.entries.map(e => ({ 'التاريخ': e.date, 'الحساب': this.accName(e.accountId), 'النوع': e.side, 'المبلغ': e.amount, 'البيان': e.notes })), 'التسويات');
+      add(this.data.accounts.map(a => { const b = this.accountBalance(a.id); return { 'الاسم': a.name, 'النوع': a.kind, 'الهاتف': a.phone, 'عليه': b > 0 ? b : '', 'له': b < 0 ? -b : '' }; }), 'الحسابات');
       add(this.data.cashboxes.map(c => ({ 'الخزنة': c.name, 'الرصيد': this.cashboxBalance(c.id) })), 'الخزائن');
       wb.Workbook = { Views: [{ RTL: true }] };
       XLSX.writeFile(wb, 'khordalite-' + this.stamp() + '.xlsx');

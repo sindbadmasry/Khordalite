@@ -105,7 +105,7 @@
     <section x-show="tab === 'home'">
       <div class="big-btns">
         <button class="big-btn bg-in" @click="newMove('in')"><i class="fa-solid fa-truck-ramp-box"></i>استلام</button>
-        <button class="big-btn bg-out" @click="newMove('out')"><i class="fa-solid fa-truck-fast"></i>تسليم</button>
+        <button class="big-btn bg-out" @click="newMove('out')"><i class="fa-solid fa-truck-fast"></i>بيع</button>
         <button class="big-btn bg-tr" @click="newMove('transfer')"><i class="fa-solid fa-right-left"></i>نقل</button>
       </div>
       <div class="grid3 mt">
@@ -115,13 +115,13 @@
       </div>
 
       <div class="grid3 mt">
-        <button class="stat st-amb" @click="tab = 'money'"><div class="v" x-text="fmt(cashTotal)"></div><div class="l">في الخزنة</div></button>
-        <button class="stat st-in" @click="tab = 'accounts'; accFilter.bal = 'debt'"><div class="v" x-text="fmt(totals.receivable)"></div><div class="l">لنا عند الناس</div></button>
-        <button class="stat st-exp" @click="tab = 'accounts'; accFilter.bal = 'credit'"><div class="v" x-text="fmt(totals.payable)"></div><div class="l">علينا للناس</div></button>
+        <button class="stat st-amb" @click="tab = 'money'"><div class="v" x-text="fmt(cashTotal)"></div><div class="l">رصيد الخزائن</div></button>
+        <button class="stat st-in" @click="tab = 'accounts'; accFilter.bal = 'debt'"><div class="v" x-text="fmt(totals.receivable)"></div><div class="l">مستحقات لنا</div></button>
+        <button class="stat st-exp" @click="tab = 'accounts'; accFilter.bal = 'credit'"><div class="v" x-text="fmt(totals.payable)"></div><div class="l">مستحقات علينا</div></button>
       </div>
       <div class="grid3 mt">
         <div class="stat st-mut"><div class="v" x-text="todayStats.in"></div><div class="l">استلام اليوم</div></div>
-        <div class="stat st-mut"><div class="v" x-text="todayStats.out"></div><div class="l">تسليم اليوم</div></div>
+        <div class="stat st-mut"><div class="v" x-text="todayStats.out"></div><div class="l">مبيعات اليوم</div></div>
         <div class="stat st-mut"><div class="v" x-text="fmt(todayStats.exp)"></div><div class="l">مصروفات اليوم</div></div>
       </div>
 
@@ -166,7 +166,7 @@
       <div class="row between"><h2 class="sec" style="margin-top:4px">الحركات</h2>
         <div class="row">
           <button class="btn sm" style="background:#059669;color:#fff" @click="newMove('in')"><i class="fa-solid fa-plus"></i> استلام</button>
-          <button class="btn sm" style="background:#2563eb;color:#fff" @click="newMove('out')"><i class="fa-solid fa-minus"></i> تسليم</button>
+          <button class="btn sm" style="background:#2563eb;color:#fff" @click="newMove('out')"><i class="fa-solid fa-minus"></i> بيع</button>
           <button class="btn sm" style="background:#7c3aed;color:#fff" x-show="multiWh" @click="newMove('transfer')"><i class="fa-solid fa-right-left"></i></button>
         </div>
       </div>
@@ -174,7 +174,7 @@
         <div class="seg">
           <button :class="moveFilter.type === '' && 'on'" @click="moveFilter.type = ''">الكل</button>
           <button :class="moveFilter.type === 'in' && 'on'" @click="moveFilter.type = 'in'">استلام</button>
-          <button :class="moveFilter.type === 'out' && 'on'" @click="moveFilter.type = 'out'">تسليم</button>
+          <button :class="moveFilter.type === 'out' && 'on'" @click="moveFilter.type = 'out'">بيع</button>
           <button x-show="multiWh" :class="moveFilter.type === 'transfer' && 'on'" @click="moveFilter.type = 'transfer'">نقل</button>
         </div>
         <div class="row">
@@ -219,15 +219,15 @@
         </div>
       </div>
       <div class="grid2">
-        <button class="stat st-in" :class="accFilter.bal === 'debt' && 'ring'" @click="accFilter.bal = accFilter.bal === 'debt' ? '' : 'debt'"><div class="v" x-text="fmt(totals.receivable)"></div><div class="l">لنا (عليهم)</div></button>
-        <button class="stat st-exp" :class="accFilter.bal === 'credit' && 'ring'" @click="accFilter.bal = accFilter.bal === 'credit' ? '' : 'credit'"><div class="v" x-text="fmt(totals.payable)"></div><div class="l">علينا (لهم)</div></button>
+        <button class="stat st-in" :class="accFilter.bal === 'debt' && 'ring'" @click="accFilter.bal = accFilter.bal === 'debt' ? '' : 'debt'"><div class="v" x-text="fmt(totals.receivable)"></div><div class="l">مستحقات لنا</div></button>
+        <button class="stat st-exp" :class="accFilter.bal === 'credit' && 'ring'" @click="accFilter.bal = accFilter.bal === 'credit' ? '' : 'credit'"><div class="v" x-text="fmt(totals.payable)"></div><div class="l">مستحقات علينا</div></button>
       </div>
       <div class="card stack mt">
         <div class="seg">
           <button :class="accFilter.kind === '' && 'on'" @click="accFilter.kind = ''">الكل</button>
           <template x-for="k in ['عميل','مورد','ورشة','عامل']" :key="k"><button :class="accFilter.kind === k && 'on'" @click="accFilter.kind = k" x-text="k === 'ورشة' ? 'ورش' : k === 'عامل' ? 'عمال' : k === 'عميل' ? 'عملاء' : 'موردين'"></button></template>
         </div>
-        <input class="inp sm" x-model="accFilter.q" placeholder="بحث بالاسم أو التليفون">
+        <input class="inp sm" x-model="accFilter.q" placeholder="بحث بالاسم أو الهاتف">
       </div>
       <div class="mt"></div>
       <template x-for="a in accountList" :key="a.id">
@@ -267,7 +267,7 @@
               <button class="switch" :class="prf.payNow && 'on'" @click="prf.payNow = !prf.payNow"></button>
             </div>
           </div>
-          <p class="tiny muted b" style="margin:0">بدون الصرف: تُسجَّل مستحقة في حساب كل عامل وتصرفها لاحقاً بسند صرف.</p>
+          <p class="tiny muted b" style="margin:0">عند عدم التفعيل: تُسجَّل الرواتب على الحساب، وتُصرف لاحقاً بسند صرف.</p>
         </div>
         <template x-for="r in prf.rows" :key="r.accountId">
           <div class="li" :class="!r.on && 'off'">
@@ -324,7 +324,7 @@
             <div class="row wrapf">
               <span class="chip" :class="e.auto ? 'c-auto' : 'c-rose'" x-text="e.category"></span>
               <span class="chip c-mut" x-show="e.accountId" x-text="accName(e.accountId)"></span>
-              <span class="chip" :class="e.cashboxId ? 'c-in' : 'c-mut'" x-text="e.cashboxId ? 'مدفوع' + (multiCb ? ' - ' + cbName(e.cashboxId) : '') : 'آجل على الحساب'"></span>
+              <span class="chip" :class="e.cashboxId ? 'c-in' : 'c-mut'" x-text="e.cashboxId ? 'مدفوع' + (multiCb ? ' - ' + cbName(e.cashboxId) : '') : 'على الحساب'"></span>
             </div>
             <span class="b rose nowrap" x-text="fmt(e.amount)"></span>
           </div>
@@ -348,7 +348,7 @@
       <button class="menu-item" @click="tab = 'items'"><span class="ic"><i class="fa-solid fa-boxes-stacked"></i></span> الأصناف والعبوات <span class="grow"></span><span class="chip c-mut" x-text="data.items.length"></span></button>
       <button class="menu-item" @click="tab = 'warehouses'"><span class="ic"><i class="fa-solid fa-warehouse"></i></span> المخازن <span class="grow"></span><span class="chip c-mut" x-text="data.warehouses.length"></span></button>
       <button class="menu-item" @click="tab = 'cashboxes'"><span class="ic"><i class="fa-solid fa-vault"></i></span> الخزائن <span class="grow"></span><span class="chip c-mut" x-text="data.cashboxes.length"></span></button>
-      <button class="menu-item" @click="newEntry()"><span class="ic"><i class="fa-solid fa-scale-balanced"></i></span> قيد يدوي (له / عليه)</button>
+      <button class="menu-item" @click="newEntry()"><span class="ic"><i class="fa-solid fa-scale-balanced"></i></span> تسوية رصيد حساب</button>
       <button class="menu-item" @click="tab = 'settings'"><span class="ic"><i class="fa-solid fa-gear"></i></span> الإعدادات والمستخدمين والنسخ الاحتياطي</button>
       <p class="center tiny muted b mt" x-text="'خردة لايت ' + APP_VERSION"></p>
     </section>
@@ -363,7 +363,7 @@
         <div class="li row between" :class="i.active === false && 'off'">
           <div class="grow">
             <div class="b" x-text="i.name"></div>
-            <div class="tiny muted b" x-text="(N(i.perPack) > 1 ? (i.packName || 'عبوة') + ' = ' + fmt(i.perPack) + ' ' + i.unit : i.unit) + (i.inPrice ? ' · استلام ' + fmt(i.inPrice) : '') + (i.outPrice ? ' · تسليم ' + fmt(i.outPrice) : '')"></div>
+            <div class="tiny muted b" x-text="(N(i.perPack) > 1 ? (i.packName || 'عبوة') + ' = ' + fmt(i.perPack) + ' ' + i.unit : i.unit) + (i.inPrice ? ' · سعر الاستلام ' + fmt(i.inPrice) : '') + (i.outPrice ? ' · سعر البيع ' + fmt(i.outPrice) : '')"></div>
           </div>
           <button class="ibtn amber" x-show="isAdmin" @click="editItem(i)"><i class="fa-solid fa-pen"></i></button>
           <button class="ibtn rose" x-show="isAdmin" @click="deleteItem(i)"><i class="fa-solid fa-trash"></i></button>
@@ -394,7 +394,7 @@
       </div>
       <template x-for="c in data.cashboxes" :key="c.id">
         <div class="li row between">
-          <div class="grow"><div class="b" x-text="c.name"></div><div class="tiny muted b" x-text="'رصيد افتتاحي ' + fmt(c.opening)"></div></div>
+          <div class="grow"><div class="b" x-text="c.name"></div><div class="tiny muted b" x-text="'رصيد البداية ' + fmt(c.opening)"></div></div>
           <span class="b" x-text="fmt(cashboxBalance(c.id))"></span>
           <button class="ibtn amber" x-show="isAdmin" @click="editCb(c)"><i class="fa-solid fa-pen"></i></button>
           <button class="ibtn rose" x-show="isAdmin" @click="deleteCb(c)"><i class="fa-solid fa-trash"></i></button>
@@ -411,20 +411,20 @@
       </div>
       <div class="grid3 mt">
         <div class="stat st-in"><div class="v" x-text="report.counts.in"></div><div class="l">استلام</div></div>
-        <div class="stat st-out"><div class="v" x-text="report.counts.out"></div><div class="l">تسليم</div></div>
+        <div class="stat st-out"><div class="v" x-text="report.counts.out"></div><div class="l">بيع</div></div>
         <div class="stat st-tr"><div class="v" x-text="report.counts.transfer"></div><div class="l">نقل</div></div>
       </div>
       <div class="grid2 mt">
         <div class="stat st-mut"><div class="v" x-text="fmt(report.inValue)"></div><div class="l">قيمة الاستلام</div></div>
-        <div class="stat st-mut"><div class="v" x-text="fmt(report.outValue)"></div><div class="l">قيمة التسليم</div></div>
+        <div class="stat st-mut"><div class="v" x-text="fmt(report.outValue)"></div><div class="l">قيمة المبيعات</div></div>
         <div class="stat st-exp"><div class="v" x-text="fmt(report.expTotal)"></div><div class="l">المصروفات</div></div>
-        <div class="stat st-amb"><div class="v" x-text="fmt(report.received) + ' / ' + fmt(report.paid + report.cashExp)"></div><div class="l">الخزنة: مقبوض / مدفوع</div></div>
+        <div class="stat st-amb"><div class="v" x-text="fmt(report.received) + ' / ' + fmt(report.paid + report.cashExp)"></div><div class="l">مقبوضات / مدفوعات</div></div>
       </div>
 
       <h2 class="sec">حركة الأصناف</h2>
       <div class="card">
         <table class="tbl">
-          <thead><tr><th>الصنف</th><th class="num">استلام</th><th class="num">تسليم</th><th class="num" x-show="multiWh">نقل</th></tr></thead>
+          <thead><tr><th>الصنف</th><th class="num">استلام</th><th class="num">بيع</th><th class="num" x-show="multiWh">نقل</th></tr></thead>
           <tbody><template x-for="r in report.items" :key="r.name">
             <tr><td x-text="r.name"></td>
               <td class="num green"><span x-text="fmt(r.in)"></span><div class="tiny muted" x-show="r.inPacks" x-text="fmt(r.inPacks) + ' عبوة'"></div></td>
@@ -526,7 +526,7 @@
       </div>
 
       <div x-show="mf.type !== 'transfer'">
-        <label class="lbl" x-text="mf.type === 'in' ? 'من (مورد / ورشة / عامل) — اختياري' : 'إلى (عميل) — اختياري'"></label>
+        <label class="lbl" x-text="mf.type === 'in' ? 'المورد / الورشة (اختياري)' : 'العميل (اختياري)'"></label>
         <div class="row">
           <select class="inp grow" x-model="mf.accountId">
             <option value="">— بدون —</option>
@@ -561,18 +561,18 @@
           </div>
         </template>
         <div class="row between b" style="margin-top:8px" x-show="moveValue(mf)">
-          <span class="small" x-text="mf.type === 'in' ? 'القيمة (تُضاف له في حسابه)' : 'القيمة (تُضاف عليه في حسابه)'"></span><span x-text="fmt(moveValue(mf))"></span>
+          <span class="small" x-text="mf.type === 'in' ? 'القيمة (تُضاف لحساب المورد)' : 'القيمة (تُضاف على حساب العميل)'"></span><span x-text="fmt(moveValue(mf))"></span>
         </div>
       </div>
 
       <div class="box amb">
-        <div class="row between"><span class="lbl" style="margin:0"><i class="fa-solid fa-people-carry-box"></i> النقل والعمال (مصروفات تلقائية على حساب العامل)</span>
+        <div class="row between"><span class="lbl" style="margin:0"><i class="fa-solid fa-people-carry-box"></i> أجور النقل والعمال (تُسجَّل مصروفات تلقائياً)</span>
           <button class="btn sm" @click="mf.workers.push(emptyWorker(mf.workers.length ? 'تحميل' : 'نقل'))"><i class="fa-solid fa-plus"></i></button></div>
         <template x-for="(w, idx) in mf.workers" :key="idx">
           <div class="line">
             <div class="row">
               <select class="inp sm grow" x-model="w.accountId">
-                <option value="">اختر العامل / الناقل</option>
+                <option value="">اختر العامل</option>
                 <template x-for="a in accountsOf('عامل', 'ورشة', 'مورد')" :key="a.id"><option :value="a.id" x-text="a.name" :selected="a.id === w.accountId"></option></template>
               </select>
               <button class="ibtn amber" @click="quickAccount({modal: 'move', index: idx}, 'عامل')"><i class="fa-solid fa-user-plus"></i></button>
@@ -589,9 +589,9 @@
               <span class="b rose nowrap small" x-show="w.mode === 'pack'" x-text="'= ' + fmt(workerAmount(mf, w))"></span>
             </div>
             <div class="row between" style="margin-top:6px">
-              <label class="row tiny b"><input type="checkbox" x-model="w.paid"> دُفع الآن من الخزنة</label>
+              <label class="row tiny b"><input type="checkbox" x-model="w.paid"> مدفوع نقداً</label>
               <select class="inp sm" style="width:auto" x-show="w.paid && multiCb" x-model="w.cashboxId"><template x-for="c in data.cashboxes" :key="c.id"><option :value="c.id" x-text="c.name" :selected="c.id === w.cashboxId"></option></template></select>
-              <span class="tiny muted b" x-show="!w.paid">يبقى مستحقاً له</span>
+              <span class="tiny muted b" x-show="!w.paid">على الحساب</span>
             </div>
           </div>
         </template>
@@ -643,7 +643,7 @@
         <div class="lbl">النقل والعمال</div>
         <table class="tbl"><tbody><template x-for="(w, i) in moveView.workers" :key="i"><tr>
           <td><span x-text="accName(w.accountId)"></span> <span class="tiny muted" x-text="w.task + (w.mode === 'pack' ? ' (' + fmt(w.rate) + ' للعبوة)' : '')"></span></td>
-          <td class="tiny b" :class="w.paid ? 'green' : 'muted'" x-text="w.paid ? 'مدفوع' : 'مستحق'"></td>
+          <td class="tiny b" :class="w.paid ? 'green' : 'muted'" x-text="w.paid ? 'مدفوع' : 'على الحساب'"></td>
           <td class="num rose" x-text="fmt(w.amount)"></td></tr></template></tbody></table>
       </div>
       <p class="small b" x-show="moveView.notes" x-text="'ملاحظات: ' + moveView.notes"></p>
@@ -670,14 +670,14 @@
           <div class="grid3">
             <button class="btn sm" @click="const id = ledger.id; ledger = null; newVoucher('قبض', id)"><i class="fa-solid fa-arrow-down green"></i> قبض</button>
             <button class="btn sm" @click="const id = ledger.id; ledger = null; newVoucher('صرف', id)"><i class="fa-solid fa-arrow-up rose"></i> صرف</button>
-            <button class="btn sm" @click="const id = ledger.id; ledger = null; newExpense(id)"><i class="fa-solid fa-receipt rose"></i> مصروف له</button>
+            <button class="btn sm" @click="const id = ledger.id; ledger = null; newExpense(id)"><i class="fa-solid fa-receipt rose"></i> مصروف</button>
           </div>
           <div class="grid3" x-show="(byId('accounts', ledger.id) || {}).kind === 'عامل'">
             <button class="btn sm" @click="const id = ledger.id; ledger = null; newVoucher('صرف', id, 'سلفة')">سلفة</button>
             <button class="btn sm" @click="const id = ledger.id; ledger = null; newExpense(id, 'حوافز')">حافز</button>
             <button class="btn sm" @click="const id = ledger.id; ledger = null; newEntry(id, 'عليه', 'خصم')">خصم</button>
           </div>
-          <button class="btn sm" x-show="isAdmin && (byId('accounts', ledger.id) || {}).kind !== 'عامل'" @click="const id = ledger.id; ledger = null; newEntry(id)"><i class="fa-solid fa-scale-balanced"></i> قيد يدوي له / عليه</button>
+          <button class="btn sm" x-show="isAdmin && (byId('accounts', ledger.id) || {}).kind !== 'عامل'" @click="const id = ledger.id; ledger = null; newEntry(id)"><i class="fa-solid fa-scale-balanced"></i> تسوية</button>
         </div>
       </template>
       <div class="stat st-amb row between" style="text-align:right" x-show="ledger.kind === 'cashbox'"><div class="l">الرصيد</div><div class="v" x-text="fmt(cashboxBalance(ledger.id))"></div></div>
@@ -713,7 +713,7 @@
       <div><label class="lbl">التصنيف</label><input class="inp" x-model="ef.category" list="cats" placeholder="تقفيل، نقل، كهرباء..."></div>
       <datalist id="cats"><template x-for="c in categories" :key="c"><option :value="c"></option></template></datalist>
       <div><label class="lbl">البيان</label><input class="inp" x-model="ef.description"></div>
-      <div><label class="lbl">على حساب (عامل / ورشة) — اختياري</label>
+      <div><label class="lbl">الحساب (اختياري)</label>
         <div class="row">
           <select class="inp grow" x-model="ef.accountId" @change="if (!ef.accountId) ef.pay = 'cash'">
             <option value="">— بدون —</option>
@@ -724,7 +724,7 @@
       </div>
       <div class="seg">
         <button :class="ef.pay === 'cash' && 'on'" @click="ef.pay = 'cash'">مدفوع من الخزنة</button>
-        <button :class="ef.pay === 'account' && 'on'" @click="ef.pay = 'account'" :disabled="!ef.accountId">آجل (مستحق له)</button>
+        <button :class="ef.pay === 'account' && 'on'" @click="ef.pay = 'account'" :disabled="!ef.accountId">على الحساب</button>
       </div>
       <div x-show="ef.pay === 'cash' && multiCb"><label class="lbl">الخزنة</label>
         <select class="inp" x-model="ef.cashboxId"><template x-for="c in data.cashboxes" :key="c.id"><option :value="c.id" x-text="c.name" :selected="c.id === ef.cashboxId"></option></template></select></div>
@@ -741,10 +741,10 @@
     <div class="sheet stack">
       <div class="sheet-h"><h3 :class="vf.type === 'قبض' ? 'green' : 'rose'" x-text="(vf.id ? 'تعديل ' : '') + 'سند ' + vf.type"></h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
       <div class="seg">
-        <button :class="vf.type === 'قبض' && 'on'" @click="vf.type = 'قبض'">قبض (استلمت)</button>
-        <button :class="vf.type === 'صرف' && 'on'" @click="vf.type = 'صرف'">صرف (دفعت)</button>
+        <button :class="vf.type === 'قبض' && 'on'" @click="vf.type = 'قبض'">سند قبض</button>
+        <button :class="vf.type === 'صرف' && 'on'" @click="vf.type = 'صرف'">سند صرف</button>
       </div>
-      <div><label class="lbl" x-text="vf.type === 'قبض' ? 'استلمت من' : 'دفعت إلى'"></label>
+      <div><label class="lbl" x-text="vf.type === 'قبض' ? 'من' : 'إلى'"></label>
         <div class="row">
           <select class="inp grow" x-model="vf.accountId">
             <option value="">اختر الحساب</option>
@@ -771,14 +771,14 @@
   <div class="overlay" x-show="modal === 'entry' && enf" x-cloak @click.self="modal = ''">
     <template x-if="enf">
     <div class="sheet stack">
-      <div class="sheet-h"><h3>قيد يدوي على حساب</h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
-      <p class="tiny muted b" style="margin:0">لأي مبلغ غير مرتبط باستلام أو تسليم أو نقدية: تسوية، خصم، خدمة، قرض...</p>
+      <div class="sheet-h"><h3>تسوية رصيد</h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <p class="tiny muted b" style="margin:0">لإضافة مبلغ على أي حساب أو له بدون بيع أو استلام أو دفع: خصم، خدمة، قرض...</p>
       <div><label class="lbl">الحساب</label>
         <select class="inp" x-model="enf.accountId"><option value="">اختر الحساب</option>
           <template x-for="a in accountsOf()" :key="a.id"><option :value="a.id" x-text="a.name + ' (' + a.kind + ')'" :selected="a.id === enf.accountId"></option></template></select></div>
       <div class="seg">
-        <button :class="enf.side === 'عليه' && 'on'" @click="enf.side = 'عليه'">عليه (مدين لنا)</button>
-        <button :class="enf.side === 'له' && 'on'" @click="enf.side = 'له'">له (دائن)</button>
+        <button :class="enf.side === 'عليه' && 'on'" @click="enf.side = 'عليه'">عليه</button>
+        <button :class="enf.side === 'له' && 'on'" @click="enf.side = 'له'">له</button>
       </div>
       <div class="grid2">
         <div><label class="lbl">التاريخ</label><input type="date" class="inp" x-model="enf.date"></div>
@@ -786,7 +786,7 @@
       </div>
       <div><label class="lbl">البيان</label><input class="inp" x-model="enf.notes"></div>
       <button class="btn pri full" @click="saveEntry()"><i class="fa-solid fa-check"></i> حفظ</button>
-      <button class="btn danger full sm" x-show="enf.id && isAdmin" @click="modal = ''; deleteRecord('entries', enf, 'القيد')"><i class="fa-solid fa-trash"></i> حذف القيد</button>
+      <button class="btn danger full sm" x-show="enf.id && isAdmin" @click="modal = ''; deleteRecord('entries', enf, 'التسوية')"><i class="fa-solid fa-trash"></i> حذف التسوية</button>
     </div>
     </template>
   </div>
@@ -814,7 +814,7 @@
       <div class="sheet-h"><h3 x-text="af.id ? 'تعديل حساب' : 'حساب جديد'"></h3><button class="ibtn" @click="closeAccountModal()"><i class="fa-solid fa-xmark"></i></button></div>
       <div class="seg"><template x-for="k in ['عميل','مورد','ورشة','عامل']" :key="k"><button :class="af.kind === k && 'on'" @click="af.kind = k" x-text="k"></button></template></div>
       <div><label class="lbl">الاسم</label><input class="inp" x-model="af.name"></div>
-      <div><label class="lbl">التليفون</label><input class="inp" x-model="af.phone" inputmode="tel"></div>
+      <div><label class="lbl">الهاتف</label><input class="inp" x-model="af.phone" inputmode="tel"></div>
       <div class="grid2" x-show="af.kind === 'عامل'">
         <div><label class="lbl">نوع الأجر</label><select class="inp" x-model="af.payType"><template x-for="t in Object.keys(PAY_TYPES)" :key="t"><option :value="t" x-text="t" :selected="t === af.payType"></option></template></select></div>
         <div><label class="lbl" x-text="'الأجر لكل ' + PAY_TYPES[af.payType]"></label><input class="inp" type="number" inputmode="decimal" step="any" x-model="af.rate"></div>
@@ -846,8 +846,8 @@
       <datalist id="units"><option value="قطعة"><option value="كجم"><option value="متر"></datalist>
       <datalist id="packs"><option value="كرتونة"><option value="شوال"><option value="صندوق"><option value="ربطة"></datalist>
       <div class="grid2">
-        <div><label class="lbl">سعر القطعة عند الاستلام</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="itf.inPrice" placeholder="اختياري"></div>
-        <div><label class="lbl">سعر القطعة عند التسليم</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="itf.outPrice" placeholder="اختياري"></div>
+        <div><label class="lbl">سعر استلام القطعة</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="itf.inPrice" placeholder="اختياري"></div>
+        <div><label class="lbl">سعر بيع القطعة</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="itf.outPrice" placeholder="اختياري"></div>
       </div>
       <div class="row between" x-show="itf.id"><span class="b small">نشط</span><button class="switch" :class="itf.active !== false && 'on'" @click="itf.active = itf.active === false"></button></div>
       <button class="btn pri full" @click="saveItem()"><i class="fa-solid fa-check"></i> حفظ</button>
@@ -871,7 +871,7 @@
     <div class="sheet stack">
       <div class="sheet-h"><h3 x-text="cbf.id ? 'تعديل خزنة' : 'خزنة جديدة'"></h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
       <div><label class="lbl">اسم الخزنة</label><input class="inp" x-model="cbf.name"></div>
-      <div><label class="lbl">رصيد افتتاحي</label><input class="inp" type="number" inputmode="decimal" step="any" x-model="cbf.opening"></div>
+      <div><label class="lbl">رصيد البداية</label><input class="inp" type="number" inputmode="decimal" step="any" x-model="cbf.opening"></div>
       <button class="btn pri full" @click="saveCb()"><i class="fa-solid fa-check"></i> حفظ</button>
     </div>
     </template>
