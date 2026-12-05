@@ -109,7 +109,7 @@ h2.sec { font-size: 16px; font-weight: 900; margin: 18px 0 8px; }
 
 /* النوافذ */
 .overlay { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 1000; display: flex; align-items: flex-end; justify-content: center; }
-.sheet { background: #fff; width: 100%; max-width: 640px; max-height: 94vh; overflow-y: auto; border-radius: 24px 24px 0 0; padding: 16px 16px 24px; }
+.sheet { background: #fff; width: 100%; max-width: 640px; max-height: 94vh; max-height: 92dvh; overflow-y: auto; border-radius: 24px 24px 0 0; padding: 16px 16px 24px; }
 @media (min-width: 700px) { .overlay { align-items: center; } .sheet { border-radius: 24px; } }
 .sheet-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; position: sticky; top: -16px; background: #fff; padding: 6px 0; z-index: 2; }
 .sheet-h h3 { margin: 0; font-size: 17px; font-weight: 900; }
@@ -201,3 +201,9 @@ label.row { cursor: pointer; }
 .btn.pdfb, .ibtn.pdfb { background: #fee2e2; color: #dc2626; }
 a.btn { text-decoration: none; }
 .pdf-render { position: fixed; top: 0; left: -10000px; width: 780px; background: #fff; z-index: -1; }
+
+/* زر الحفظ ثابت أسفل النافذة حتى لا يختفي في النماذج الطويلة */
+.save-bar { position: sticky; bottom: -24px; z-index: 3; background: #fff; margin: 12px -16px -24px; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); box-shadow: 0 -6px 14px rgba(15,23,42,.06); }
+.btn.bg-in { background: linear-gradient(135deg, #10b981, #047857); color: #fff; }
+.btn.bg-out { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; }
+.btn.bg-transfer { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #fff; }

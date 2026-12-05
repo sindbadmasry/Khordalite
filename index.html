@@ -652,7 +652,9 @@
         <div><label class="lbl">السيارة / السائق</label><input class="inp" x-model="mf.vehicle"></div>
         <div><label class="lbl">ملاحظات</label><input class="inp" x-model="mf.notes"></div>
       </div>
-      <button class="btn full" :class="'bg-' + mf.type" style="color:#fff" @click="saveMove()"><i class="fa-solid fa-check"></i> حفظ</button>
+      <div class="save-bar">
+        <button class="btn full" :class="'bg-' + mf.type" style="color:#fff" @click="saveMove()"><i class="fa-solid fa-check"></i> حفظ</button>
+      </div>
     </div>
     </template>
   </div>
