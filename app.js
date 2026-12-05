@@ -4,7 +4,7 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.1.1';
+const APP_VERSION = '2.1.2';
 const ACCOUNT_KINDS = ['عميل', 'مورد', 'ورشة', 'عامل'];
 const PAY_TYPES = { 'يومي': 'يوم', 'أسبوعي': 'أسبوع', 'شهري': 'شهر', 'بالقطعة': 'قطعة' };
 const EXPENSE_CATS = ['نقل', 'تحميل وتنزيل', 'تقفيل', 'رواتب', 'حوافز', 'كهرباء', 'إيجار', 'صيانة', 'متنوعة'];
@@ -636,12 +636,13 @@ function khordaLite() {
       if (this.data.moves.some(m => m.warehouseId === w.id || m.toWarehouseId === w.id)) return this.notify('للمخزن حركات، لا يمكن حذفه', 'error');
       this.deleteRecord('warehouses', w, w.name);
     },
-    newCb() { this.cbf = { id: '', name: '', opening: '' }; this.modal = 'cb'; },
-    editCb(c) { this.cbf = { ...c }; this.modal = 'cb'; },
+    newCb() { this.cbf = { id: '', name: '', openingAmount: '', openingSide: 'عليه' }; this.modal = 'cb'; },
+    editCb(c) { const o = N(c.opening); this.cbf = { ...c, openingAmount: o ? Math.abs(o) : '', openingSide: o < 0 ? 'له' : 'عليه' }; this.modal = 'cb'; },
     saveCb() {
       const f = this.cbf;
       if (!f.name.trim()) return this.notify('أدخل اسم الخزنة', 'error');
-      const rec = { id: f.id || rid('CB'), name: f.name.trim(), opening: R(N(f.opening)) };
+      const amt = R(Math.abs(N(f.openingAmount)));
+      const rec = { id: f.id || rid('CB'), name: f.name.trim(), opening: f.openingSide === 'له' ? -amt : amt };
       this.run(() => this.commit([{ op: 'set', col: 'cashboxes', rec }]), 'تم الحفظ').then(r => { if (r !== false) this.modal = ''; });
     },
     deleteCb(c) {
@@ -771,9 +772,9 @@ function khordaLite() {
       const imgs = [...area.querySelectorAll('img')];
       Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => setTimeout(() => window.print(), 50));
     },
-    // رصيد الخزنة: المبلغ الموجود فعلاً فيها
-    cbText(b) { return Math.abs(b) < 0.005 ? 'فارغة' : b > 0 ? 'في الخزنة ' + this.fmt(b) : 'عجز ' + this.fmt(-b); },
-    cbCell(b) { return { v: this.cbText(b), c: Math.abs(b) < 0.005 ? '' : b > 0 ? 'g' : 'r', bold: true }; },
+    // الخزنة تمثل أحد المديرين: الوارد عليه والمنصرف له، والرصيد عليه (معه مال) أو له (دفع من ماله)
+    cbText(b) { return this.balText(b); },
+    cbCell(b) { return this.balCell(b); },
     balCell(b) { return { v: this.balText(b), c: Math.abs(b) < 0.005 ? '' : b > 0 ? 'g' : 'r', bold: true }; },
     printLedger(mode) {
       const L = this.ledger, rows = this.ledgerRows, isAcc = L.kind === 'account';
@@ -784,12 +785,12 @@ function khordaLite() {
         subtitle: 'حتى ' + todayStr(),
         info: isAcc ? [['النوع', acc.kind], ['الهاتف', acc.phone]] : [],
         cards: [
-          { label: isAcc ? 'إجمالي عليه' : 'إجمالي الوارد', value: this.fmt(this.sum(rows, 'a')), color: 'g' },
-          { label: isAcc ? 'إجمالي له' : 'إجمالي المنصرف', value: this.fmt(this.sum(rows, 'b')), color: 'r' },
+          { label: isAcc ? 'إجمالي عليه' : 'إجمالي الوارد (عليه)', value: this.fmt(this.sum(rows, 'a')), color: 'g' },
+          { label: isAcc ? 'إجمالي له' : 'إجمالي المنصرف (له)', value: this.fmt(this.sum(rows, 'b')), color: 'r' },
           { label: isAcc ? 'الرصيد' : 'رصيد الخزنة', value: isAcc ? this.balText(final) : this.cbText(final), color: 'a' }
         ],
         sections: [{
-          cols: [{ t: 'التاريخ' }, { t: 'البيان' }, { t: isAcc ? 'عليه' : 'وارد', num: true }, { t: isAcc ? 'له' : 'منصرف', num: true }, { t: 'الرصيد', num: true }],
+          cols: [{ t: 'التاريخ' }, { t: 'البيان' }, { t: isAcc ? 'عليه' : 'وارد (عليه)', num: true }, { t: isAcc ? 'له' : 'منصرف (له)', num: true }, { t: 'الرصيد', num: true }],
           rows: rows.map(r => [r.date || 'سابق', r.desc, { v: r.a ? this.fmt(r.a) : '', c: 'g' }, { v: r.b ? this.fmt(r.b) : '', c: 'r' }, isAcc ? this.balCell(r.balance) : this.cbCell(r.balance)]),
           foot: ['', { v: 'الإجمالي', bold: true }, { v: this.fmt(this.sum(rows, 'a')), c: 'g', bold: true }, { v: this.fmt(this.sum(rows, 'b')), c: 'r', bold: true }, isAcc ? this.balCell(final) : this.cbCell(final)]
         }]
