@@ -4,7 +4,7 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.1';
 const ACCOUNT_KINDS = ['عميل', 'مورد', 'ورشة', 'عامل'];
 const PAY_TYPES = { 'يومي': 'يوم', 'أسبوعي': 'أسبوع', 'شهري': 'شهر', 'بالقطعة': 'قطعة' };
 const EXPENSE_CATS = ['نقل', 'تحميل وتنزيل', 'تقفيل', 'رواتب', 'حوافز', 'كهرباء', 'إيجار', 'صيانة', 'متنوعة'];
@@ -771,6 +771,9 @@ function khordaLite() {
       const imgs = [...area.querySelectorAll('img')];
       Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => setTimeout(() => window.print(), 50));
     },
+    // رصيد الخزنة: المبلغ الموجود فعلاً فيها
+    cbText(b) { return Math.abs(b) < 0.005 ? 'فارغة' : b > 0 ? 'في الخزنة ' + this.fmt(b) : 'عجز ' + this.fmt(-b); },
+    cbCell(b) { return { v: this.cbText(b), c: Math.abs(b) < 0.005 ? '' : b > 0 ? 'g' : 'r', bold: true }; },
     balCell(b) { return { v: this.balText(b), c: Math.abs(b) < 0.005 ? '' : b > 0 ? 'g' : 'r', bold: true }; },
     printLedger(mode) {
       const L = this.ledger, rows = this.ledgerRows, isAcc = L.kind === 'account';
@@ -783,12 +786,12 @@ function khordaLite() {
         cards: [
           { label: isAcc ? 'إجمالي عليه' : 'إجمالي الوارد', value: this.fmt(this.sum(rows, 'a')), color: 'g' },
           { label: isAcc ? 'إجمالي له' : 'إجمالي المنصرف', value: this.fmt(this.sum(rows, 'b')), color: 'r' },
-          { label: 'الرصيد', value: isAcc ? this.balText(final) : this.fmt(final), color: 'a' }
+          { label: isAcc ? 'الرصيد' : 'رصيد الخزنة', value: isAcc ? this.balText(final) : this.cbText(final), color: 'a' }
         ],
         sections: [{
           cols: [{ t: 'التاريخ' }, { t: 'البيان' }, { t: isAcc ? 'عليه' : 'وارد', num: true }, { t: isAcc ? 'له' : 'منصرف', num: true }, { t: 'الرصيد', num: true }],
-          rows: rows.map(r => [r.date || 'سابق', r.desc, { v: r.a ? this.fmt(r.a) : '', c: 'g' }, { v: r.b ? this.fmt(r.b) : '', c: 'r' }, isAcc ? this.balCell(r.balance) : { v: this.fmt(r.balance), bold: true }]),
-          foot: ['', { v: 'الإجمالي', bold: true }, { v: this.fmt(this.sum(rows, 'a')), c: 'g', bold: true }, { v: this.fmt(this.sum(rows, 'b')), c: 'r', bold: true }, isAcc ? this.balCell(final) : { v: this.fmt(final), bold: true }]
+          rows: rows.map(r => [r.date || 'سابق', r.desc, { v: r.a ? this.fmt(r.a) : '', c: 'g' }, { v: r.b ? this.fmt(r.b) : '', c: 'r' }, isAcc ? this.balCell(r.balance) : this.cbCell(r.balance)]),
+          foot: ['', { v: 'الإجمالي', bold: true }, { v: this.fmt(this.sum(rows, 'a')), c: 'g', bold: true }, { v: this.fmt(this.sum(rows, 'b')), c: 'r', bold: true }, isAcc ? this.balCell(final) : this.cbCell(final)]
         }]
       });
     },
@@ -1097,7 +1100,7 @@ function khordaLite() {
       add(this.data.vouchers.map(v => ({ 'التاريخ': v.date, 'النوع': v.type, 'الحساب': this.accName(v.accountId), 'الخزنة': this.cbName(v.cashboxId), 'المبلغ': v.amount, 'ملاحظات': v.notes })), 'السندات');
       add(this.data.entries.map(e => ({ 'التاريخ': e.date, 'الحساب': this.accName(e.accountId), 'النوع': e.side, 'المبلغ': e.amount, 'البيان': e.notes })), 'التسويات');
       add(this.data.accounts.map(a => { const b = this.accountBalance(a.id); return { 'الاسم': a.name, 'النوع': a.kind, 'الهاتف': a.phone, 'عليه': b > 0 ? b : '', 'له': b < 0 ? -b : '' }; }), 'الحسابات');
-      add(this.data.cashboxes.map(c => ({ 'الخزنة': c.name, 'الرصيد': this.cashboxBalance(c.id) })), 'الخزائن');
+      add(this.data.cashboxes.map(c => ({ 'الخزنة': c.name, 'الرصيد': this.cashboxBalance(c.id), 'الحالة': this.cbText(this.cashboxBalance(c.id)) })), 'الخزائن');
       wb.Workbook = { Views: [{ RTL: true }] };
       XLSX.writeFile(wb, 'khordalite-' + this.stamp() + '.xlsx');
     }

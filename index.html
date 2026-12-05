@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.1.0">
-<script src="config.js?v=2.1.0"></script>
+<link rel="stylesheet" href="app.css?v=2.1.1">
+<script src="config.js?v=2.1.1"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.1.0"></script>
-<script src="app.js?v=2.1.0"></script>
+<script src="store.js?v=2.1.1"></script>
+<script src="app.js?v=2.1.1"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()">
@@ -115,7 +115,7 @@
       </div>
 
       <div class="grid3 mt">
-        <button class="stat st-amb" @click="tab = 'money'"><div class="v" x-text="fmt(cashTotal)"></div><div class="l">رصيد الخزائن</div></button>
+        <button class="stat st-amb" @click="tab = 'money'"><div class="v" :class="cashTotal < 0 ? 'rose' : ''" x-text="cashTotal < 0 ? 'عجز ' + fmt(-cashTotal) : fmt(cashTotal)"></div><div class="l">الموجود في الخزائن</div></button>
         <button class="stat st-in" @click="tab = 'accounts'; accFilter.bal = 'debt'"><div class="v" x-text="fmt(totals.receivable)"></div><div class="l">مستحقات لنا</div></button>
         <button class="stat st-exp" @click="tab = 'accounts'; accFilter.bal = 'credit'"><div class="v" x-text="fmt(totals.payable)"></div><div class="l">مستحقات علينا</div></button>
       </div>
@@ -299,7 +299,7 @@
       <template x-for="c in data.cashboxes" :key="c.id">
         <div class="li row between">
           <button class="grow row" style="text-align:right" @click="openLedger('cashbox', c.id)"><i class="fa-solid fa-vault amber"></i> <span class="b" x-text="c.name"></span></button>
-          <span class="b" :class="cashboxBalance(c.id) < 0 ? 'rose' : ''" x-text="fmt(cashboxBalance(c.id))"></span>
+          <span class="b" :class="cashboxBalance(c.id) < 0 ? 'rose' : 'green'" x-text="cbText(cashboxBalance(c.id))"></span>
           <button class="btn sm" @click="openLedger('cashbox', c.id)">كشف</button>
         </div>
       </template>
@@ -399,7 +399,7 @@
       <template x-for="c in data.cashboxes" :key="c.id">
         <div class="li row between">
           <div class="grow"><div class="b" x-text="c.name"></div><div class="tiny muted b" x-text="'رصيد البداية ' + fmt(c.opening)"></div></div>
-          <span class="b" x-text="fmt(cashboxBalance(c.id))"></span>
+          <span class="b" :class="cashboxBalance(c.id) < 0 ? 'rose' : 'green'" x-text="cbText(cashboxBalance(c.id))"></span>
           <button class="ibtn amber" x-show="isAdmin" @click="editCb(c)"><i class="fa-solid fa-pen"></i></button>
           <button class="ibtn rose" x-show="isAdmin" @click="deleteCb(c)"><i class="fa-solid fa-trash"></i></button>
         </div>
@@ -758,7 +758,7 @@
           <button class="btn sm" x-show="isAdmin && (byId('accounts', ledger.id) || {}).kind !== 'عامل'" @click="const id = ledger.id; ledger = null; newEntry(id)"><i class="fa-solid fa-scale-balanced"></i> تسوية</button>
         </div>
       </template>
-      <div class="stat st-amb row between" style="text-align:right" x-show="ledger.kind === 'cashbox'"><div class="l">الرصيد</div><div class="v" x-text="fmt(cashboxBalance(ledger.id))"></div></div>
+      <div class="stat st-amb row between" style="text-align:right" x-show="ledger.kind === 'cashbox'"><div class="l">رصيد الخزنة</div><div class="v" :class="cashboxBalance(ledger.id) < 0 ? 'rose' : ''" x-text="cbText(cashboxBalance(ledger.id))"></div></div>
       <div class="card" style="padding:8px">
         <table class="tbl">
           <thead><tr><th>التاريخ</th><th>البيان</th><th class="num" x-text="ledger.kind === 'account' ? 'عليه' : 'وارد'"></th><th class="num" x-text="ledger.kind === 'account' ? 'له' : 'منصرف'"></th><th class="num">الرصيد</th></tr></thead>
@@ -768,7 +768,7 @@
               <td class="small" x-text="r.desc"></td>
               <td class="num green" x-text="r.a ? fmt(r.a) : ''"></td>
               <td class="num rose" x-text="r.b ? fmt(r.b) : ''"></td>
-              <td class="num b tiny" x-text="ledger.kind === 'account' ? balText(r.balance) : fmt(r.balance)"></td>
+              <td class="num b tiny" x-text="ledger.kind === 'account' ? balText(r.balance) : cbText(r.balance)"></td>
             </tr>
           </template></tbody>
         </table>
@@ -836,7 +836,7 @@
         <div><label class="lbl">المبلغ</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="vf.amount"></div>
       </div>
       <div x-show="multiCb"><label class="lbl">الخزنة</label>
-        <select class="inp" x-model="vf.cashboxId"><template x-for="c in data.cashboxes" :key="c.id"><option :value="c.id" x-text="c.name + ' — ' + fmt(cashboxBalance(c.id))" :selected="c.id === vf.cashboxId"></option></template></select></div>
+        <select class="inp" x-model="vf.cashboxId"><template x-for="c in data.cashboxes" :key="c.id"><option :value="c.id" x-text="c.name + ' — ' + cbText(cashboxBalance(c.id))" :selected="c.id === vf.cashboxId"></option></template></select></div>
       <div><label class="lbl">ملاحظات</label><input class="inp" x-model="vf.notes" list="vnotes"></div>
       <datalist id="vnotes"><option value="سلفة"><option value="دفعة من الحساب"><option value="تسوية"></datalist>
       <button class="btn full" :class="vf.type === 'قبض' ? 'ok' : 'pri'" @click="saveVoucher()"><i class="fa-solid fa-check"></i> حفظ</button>
