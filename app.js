@@ -4,7 +4,9 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.1.3';
+const APP_VERSION = '2.2.0';
+const PIN_KEY = 'khordalite_pin';
+const LOCK_AFTER_MS = 60000; // يُقفل بعد دقيقة في الخلفية
 const ACCOUNT_KINDS = ['عميل', 'مورد', 'ورشة', 'عامل'];
 const PAY_TYPES = { 'يومي': 'يوم', 'أسبوعي': 'أسبوع', 'شهري': 'شهر', 'بالقطعة': 'قطعة' };
 const EXPENSE_CATS = ['نقل', 'تحميل وتنزيل', 'تقفيل', 'رواتب', 'حوافز', 'كهرباء', 'إيجار', 'صيانة', 'متنوعة'];
@@ -62,6 +64,8 @@ function khordaLite() {
     rep: { from: '', to: '' },
     inv: { wh: '', item: '', q: '', upto: '', hideZero: true },
     pick: null,            // اختيار عدة أصناف للحركة
+    // رمز القفل: خاص بكل جهاز، محفوظ على الجهاز فقط (مشفّر)
+    pinOn: false, locked: false, lockEntry: '', lockErr: '', lockFails: 0, lockUntil: 0, _hiddenAt: 0, pinf: null,
 
     init() {
       this.store = createStore();
@@ -72,6 +76,12 @@ function khordaLite() {
       this.inv.upto = todayStr();
       window.addEventListener('online', () => (this.online = true));
       window.addEventListener('offline', () => (this.online = false));
+      this.pinOn = !!localStorage.getItem(PIN_KEY);
+      this.locked = this.pinOn;
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) this._hiddenAt = Date.now();
+        else if (this.pinOn && this._hiddenAt && Date.now() - this._hiddenAt > LOCK_AFTER_MS) this.lockNow();
+      });
       this.store.onAuth(m => this.onMember(m));
       if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !location.search.includes('emu')) {
         navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -142,6 +152,71 @@ function khordaLite() {
       this.run(() => this.store.signIn(f.email.trim(), f.password)).then(() => { this.loginForm.password = ''; this.tab = 'home'; });
     },
     logout() { this.store.signOut(); this.tab = 'home'; },
+
+    // ============ رمز القفل ============
+    async pinHash(pin, salt) {
+      const data = new TextEncoder().encode(salt + ':' + pin);
+      const buf = await crypto.subtle.digest('SHA-256', data);
+      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    },
+    async pinCheck(pin) {
+      let s; try { s = JSON.parse(localStorage.getItem(PIN_KEY) || 'null'); } catch (e) { s = null; }
+      return !!s && s.hash === await this.pinHash(pin, s.salt);
+    },
+    async pinSave(pin) {
+      const salt = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(PIN_KEY, JSON.stringify({ salt, hash: await this.pinHash(pin, salt) }));
+      this.pinOn = true;
+    },
+    pinClear() { localStorage.removeItem(PIN_KEY); this.pinOn = false; this.locked = false; },
+    lockNow() { if (!this.pinOn) return; this.locked = true; this.lockEntry = ''; this.lockErr = ''; },
+    async lockKey(k) {
+      if (Date.now() < this.lockUntil) return;
+      if (k === 'del') { this.lockEntry = this.lockEntry.slice(0, -1); return; }
+      if (this.lockEntry.length >= 4) return;
+      this.lockEntry += k; this.lockErr = '';
+      if (this.lockEntry.length < 4) return;
+      const ok = await this.pinCheck(this.lockEntry);
+      this.lockEntry = '';
+      if (ok) { this.locked = false; this.lockFails = 0; return; }
+      this.lockFails++;
+      if (this.lockFails >= 5) {
+        this.lockUntil = Date.now() + 30000; this.lockFails = 0;
+        this.lockErr = 'محاولات كثيرة خاطئة، انتظر 30 ثانية';
+        setTimeout(() => { this.lockErr = ''; }, 30000);
+      } else this.lockErr = 'الرمز غير صحيح';
+    },
+    forgotPin() {
+      if (!confirm('سيتم تسجيل الخروج وإلغاء رمز القفل على هذا الجهاز، ثم ادخل بالبريد وكلمة المرور واضبط رمزاً جديداً. متابعة؟')) return;
+      this.pinClear(); this.logout();
+    },
+    openPin(mode) { this.pinf = { mode, step: mode === 'set' ? 'new' : 'old', first: '', entry: '', err: '' }; this.modal = 'pin'; },
+    get pinTitle() {
+      const f = this.pinf || {};
+      return f.step === 'old' ? 'أدخل الرمز الحالي' : f.step === 'new' ? 'أدخل الرمز الجديد (4 أرقام)' : 'أعد إدخال الرمز للتأكيد';
+    },
+    async pinfKey(k) {
+      const f = this.pinf;
+      if (k === 'del') { f.entry = f.entry.slice(0, -1); return; }
+      if (f.entry.length >= 4) return;
+      f.entry += k; f.err = '';
+      if (f.entry.length < 4) return;
+      const v = f.entry; f.entry = '';
+      if (f.step === 'old') {
+        if (!(await this.pinCheck(v))) { f.err = 'الرمز الحالي غير صحيح'; return; }
+        if (f.mode === 'remove') { this.pinClear(); this.modal = ''; this.notify('تم إلغاء رمز القفل على هذا الجهاز'); return; }
+        f.step = 'new'; return;
+      }
+      if (f.step === 'new') { f.first = v; f.step = 'confirm'; return; }
+      if (v !== f.first) { f.err = 'الرمزان غير متطابقين، أعد المحاولة'; f.step = 'new'; f.first = ''; return; }
+      await this.pinSave(v); this.modal = ''; this.notify('تم ضبط رمز القفل لهذا الجهاز');
+    },
+    pinKeyboard(e) {
+      const fn = this.locked && this.loggedIn ? 'lockKey' : (this.modal === 'pin' && this.pinf ? 'pinfKey' : '');
+      if (!fn) return;
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); this[fn](e.key); }
+      else if (e.key === 'Backspace') { e.preventDefault(); this[fn]('del'); }
+    },
     createCompany() {
       const f = this.setupForm;
       if (!f.company.trim()) return this.notify('أدخل اسم الشركة', 'error');

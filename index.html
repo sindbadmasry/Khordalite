@@ -13,22 +13,39 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.1.3">
-<script src="config.js?v=2.1.3"></script>
+<link rel="stylesheet" href="app.css?v=2.2.0">
+<script src="config.js?v=2.2.0"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.1.3"></script>
-<script src="app.js?v=2.1.3"></script>
+<script src="store.js?v=2.2.0"></script>
+<script src="app.js?v=2.2.0"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
-<body x-data="khordaLite()" x-init="init()">
+<body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
 
 <div class="toast" x-show="toast.show" x-cloak x-transition>
   <div :style="'background:' + (toast.type === 'error' ? '#e11d48' : '#059669')" x-text="toast.message"></div>
 </div>
 <div class="busy" x-show="busy" x-cloak><div class="spin"></div></div>
+
+<!-- ======================= شاشة القفل ======================= -->
+<div class="lock" x-show="locked && loggedIn" x-cloak>
+  <div class="lock-in">
+    <img src="icon-192.png" alt="" style="width:72px;height:72px;border-radius:50%">
+    <h2 class="title" style="font-size:20px;margin:8px 0 2px" x-text="companyName"></h2>
+    <p class="small b muted" style="margin:0 0 14px"><i class="fa-solid fa-lock"></i> أدخل رمز القفل</p>
+    <div class="pin-dots" :class="lockErr && 'err'"><template x-for="i in 4" :key="i"><span :class="lockEntry.length >= i && 'on'"></span></template></div>
+    <p class="small b rose" style="min-height:22px;margin:8px 0" x-text="lockErr"></p>
+    <div class="keypad">
+      <template x-for="k in ['1','2','3','4','5','6','7','8','9','','0','del']" :key="k">
+        <button :class="k === '' && 'blank'" :disabled="k === ''" @click="lockKey(k)"><i x-show="k === 'del'" class="fa-solid fa-delete-left"></i><span x-show="k !== 'del'" x-text="k"></span></button>
+      </template>
+    </div>
+    <button class="btn sm mt" style="background:transparent;color:#64748b" @click="forgotPin()">نسيت الرمز؟</button>
+  </div>
+</div>
 
 <!-- ======================= الدخول ======================= -->
 <div class="auth" x-show="authReady && !loggedIn" x-cloak>
@@ -527,6 +544,16 @@
         </template>
         <p class="tiny muted b" style="margin:0">الموظف: يسجّل الحركات والمصروفات والسندات. المدير فقط: التعديل والحذف، الرواتب، المخازن والخزائن، المستخدمين، الاسترجاع.</p>
       </div>
+      <div class="card stack">
+        <div class="b"><i class="fa-solid fa-lock amber"></i> رمز القفل لهذا الجهاز</div>
+        <p class="tiny muted b" style="margin:0" x-text="pinOn ? 'مفعّل: يُطلب الرمز عند فتح البرنامج وبعد تركه أكثر من دقيقة. خاص بهذا الجهاز فقط.' : 'غير مفعّل. فعّله ليُطلب رمز من 4 أرقام عند فتح البرنامج على هذا الجهاز فقط.'"></p>
+        <button class="btn pri full" x-show="!pinOn" @click="openPin('set')"><i class="fa-solid fa-lock"></i> تفعيل رمز القفل</button>
+        <div class="grid2" x-show="pinOn">
+          <button class="btn" @click="openPin('change')"><i class="fa-solid fa-pen"></i> تغيير الرمز</button>
+          <button class="btn danger" @click="openPin('remove')"><i class="fa-solid fa-lock-open"></i> إلغاء القفل</button>
+        </div>
+        <button class="btn dark full sm" x-show="pinOn" @click="lockNow()"><i class="fa-solid fa-lock"></i> قفل الآن</button>
+      </div>
       <div class="card"><button class="btn full" @click="pwf = {old:'', new1:'', new2:''}; modal = 'password'"><i class="fa-solid fa-key"></i> تغيير كلمة المرور</button></div>
       <div class="card stack">
         <div class="b"><i class="fa-solid fa-shield-halved amber"></i> النسخ الاحتياطي والتصدير</div>
@@ -658,6 +685,23 @@
       <div class="save-bar">
         <button class="btn full" :class="'bg-' + mf.type" style="color:#fff" @click="saveMove()"><i class="fa-solid fa-check"></i> حفظ</button>
       </div>
+    </div>
+    </template>
+  </div>
+  <!-- ================= ضبط رمز القفل ================= -->
+  <div class="overlay" x-show="modal === 'pin' && pinf" x-cloak @click.self="modal = ''">
+    <template x-if="pinf">
+    <div class="sheet stack" style="align-items:center">
+      <div class="sheet-h" style="width:100%"><h3 x-text="pinf.mode === 'set' ? 'تفعيل رمز القفل' : pinf.mode === 'change' ? 'تغيير رمز القفل' : 'إلغاء رمز القفل'"></h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <p class="b" style="margin:0" x-text="pinTitle"></p>
+      <div class="pin-dots" :class="pinf.err && 'err'"><template x-for="i in 4" :key="i"><span :class="pinf.entry.length >= i && 'on'"></span></template></div>
+      <p class="small b rose" style="min-height:22px;margin:0" x-text="pinf.err"></p>
+      <div class="keypad">
+        <template x-for="k in ['1','2','3','4','5','6','7','8','9','','0','del']" :key="k">
+          <button :class="k === '' && 'blank'" :disabled="k === ''" @click="pinfKey(k)"><i x-show="k === 'del'" class="fa-solid fa-delete-left"></i><span x-show="k !== 'del'" x-text="k"></span></button>
+        </template>
+      </div>
+      <p class="tiny muted b" style="margin:0;text-align:center">الرمز محفوظ على هذا الجهاز فقط، ولكل جهاز رمزه الخاص.</p>
     </div>
     </template>
   </div>

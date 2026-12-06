@@ -209,3 +209,16 @@ a.btn { text-decoration: none; }
 .btn.bg-transfer { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #fff; }
 .tag-def { display: inline-block; font-size: 10px; font-weight: 800; color: #92400e; background: #fef3c7; border-radius: 8px; padding: 1px 7px; vertical-align: middle; }
 .ibtn.muted { color: #cbd5e1; }
+
+/* رمز القفل */
+.lock { position: fixed; inset: 0; z-index: 5000; background: linear-gradient(160deg, #fffbeb, #fef3c7 60%, #fde68a); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.lock-in { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 320px; }
+.pin-dots { display: flex; gap: 16px; justify-content: center; margin: 6px 0; }
+.pin-dots span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #b45309; background: transparent; transition: background .1s; }
+.pin-dots span.on { background: #d97706; border-color: #d97706; }
+.pin-dots.err span { border-color: #e11d48; animation: pinshake .35s; }
+@keyframes pinshake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+.keypad { display: grid; grid-template-columns: repeat(3, 72px); gap: 14px; justify-content: center; direction: ltr; }
+.keypad button { width: 72px; height: 72px; border-radius: 50%; background: #fff; font-size: 26px; font-weight: 800; color: #0f172a; box-shadow: 0 2px 8px rgba(15,23,42,.08); }
+.keypad button:active { background: #fde68a; }
+.keypad button.blank { visibility: hidden; }
