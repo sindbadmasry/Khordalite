@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.1.2">
-<script src="config.js?v=2.1.2"></script>
+<link rel="stylesheet" href="app.css?v=2.1.3">
+<script src="config.js?v=2.1.3"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.1.2"></script>
-<script src="app.js?v=2.1.2"></script>
+<script src="store.js?v=2.1.3"></script>
+<script src="app.js?v=2.1.3"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()">
@@ -298,7 +298,7 @@
       </div>
       <template x-for="c in data.cashboxes" :key="c.id">
         <div class="li row between">
-          <button class="grow row" style="text-align:right" @click="openLedger('cashbox', c.id)"><i class="fa-solid fa-vault amber"></i> <span class="b" x-text="c.name"></span></button>
+          <button class="grow row" style="text-align:right" @click="openLedger('cashbox', c.id)"><i class="fa-solid fa-vault amber"></i> <span class="b" x-text="c.name"></span> <span class="tag-def" x-show="c.id === defaultCb && data.cashboxes.length > 1">الافتراضية</span></button>
           <span class="b nowrap" :class="balClass(cashboxBalance(c.id))" x-text="cbText(cashboxBalance(c.id))"></span>
           <button class="btn sm" @click="openLedger('cashbox', c.id)">كشف</button>
         </div>
@@ -398,12 +398,15 @@
       </div>
       <template x-for="c in data.cashboxes" :key="c.id">
         <div class="li row between">
-          <div class="grow"><div class="b" x-text="c.name"></div><div class="tiny muted b" x-text="'رصيد البداية: ' + balText(N(c.opening))"></div></div>
-          <span class="b nowrap" :class="balClass(cashboxBalance(c.id))" x-text="cbText(cashboxBalance(c.id))"></span>
+          <button class="ibtn" :class="c.id === defaultCb ? 'amber' : 'muted'" :disabled="!isAdmin" :title="c.id === defaultCb ? 'الخزنة الافتراضية' : 'اجعلها الافتراضية'" @click="isAdmin && setDefaultCb(c)"><i :class="c.id === defaultCb ? 'fa-solid fa-star' : 'fa-regular fa-star'"></i></button>
+          <div class="grow"><div class="b"><span x-text="c.name"></span> <span class="tag-def" x-show="c.id === defaultCb">الافتراضية</span></div>
+            <div class="small b">الرصيد: <span :class="balClass(cashboxBalance(c.id))" x-text="cbText(cashboxBalance(c.id))"></span></div>
+            <div class="tiny muted b" x-text="'رصيد البداية: ' + balText(N(c.opening))"></div></div>
           <button class="ibtn amber" x-show="isAdmin" @click="editCb(c)"><i class="fa-solid fa-pen"></i></button>
           <button class="ibtn rose" x-show="isAdmin" @click="deleteCb(c)"><i class="fa-solid fa-trash"></i></button>
         </div>
       </template>
+      <p class="tiny muted b mt" x-show="isAdmin && data.cashboxes.length > 1"><i class="fa-solid fa-star amber"></i> اضغط النجمة لاختيار الخزنة الافتراضية</p>
     </section>
 
     <!-- ===== الجرد ===== -->
@@ -956,6 +959,7 @@
         </div>
         <div class="tiny muted b mt">عليه: معه مال للمشروع — له: دفع من ماله الخاص</div>
       </div>
+      <label class="row b" style="gap:8px"><input type="checkbox" x-model="cbf.isDefault" :disabled="cbf.id && cbf.id === defaultCb"> الخزنة الافتراضية (تُختار تلقائياً في القبض والصرف والمصروفات)</label>
       <button class="btn pri full" @click="saveCb()"><i class="fa-solid fa-check"></i> حفظ</button>
     </div>
     </template>

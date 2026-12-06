@@ -4,7 +4,7 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.1.2';
+const APP_VERSION = '2.1.3';
 const ACCOUNT_KINDS = ['عميل', 'مورد', 'ورشة', 'عامل'];
 const PAY_TYPES = { 'يومي': 'يوم', 'أسبوعي': 'أسبوع', 'شهري': 'شهر', 'بالقطعة': 'قطعة' };
 const EXPENSE_CATS = ['نقل', 'تحميل وتنزيل', 'تقفيل', 'رواتب', 'حوافز', 'كهرباء', 'إيجار', 'صيانة', 'متنوعة'];
@@ -183,7 +183,16 @@ function khordaLite() {
     get multiWh() { return this.data.warehouses.length > 1; },
     get multiCb() { return this.data.cashboxes.length > 1; },
     get defaultWh() { return (this.data.warehouses[0] || {}).id || ''; },
-    get defaultCb() { return (this.data.cashboxes[0] || {}).id || ''; },
+    // الخزنة الافتراضية: المختارة من إعدادات الخزائن، وإلا أول خزنة
+    get defaultCb() {
+      const id = this.meta.defaultCashbox;
+      if (id && this.data.cashboxes.some(c => c.id === id)) return id;
+      return (this.data.cashboxes[0] || {}).id || '';
+    },
+    setDefaultCb(c) {
+      if (c.id === this.defaultCb) return;
+      this.run(() => this.commit([{ op: 'meta', patch: { defaultCashbox: c.id } }]), 'أصبحت "' + c.name + '" الخزنة الافتراضية');
+    },
     accountsOf(...kinds) {
       return this.data.accounts.filter(a => a.active !== false && (!kinds.length || kinds.includes(a.kind)))
         .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
@@ -636,14 +645,16 @@ function khordaLite() {
       if (this.data.moves.some(m => m.warehouseId === w.id || m.toWarehouseId === w.id)) return this.notify('للمخزن حركات، لا يمكن حذفه', 'error');
       this.deleteRecord('warehouses', w, w.name);
     },
-    newCb() { this.cbf = { id: '', name: '', openingAmount: '', openingSide: 'عليه' }; this.modal = 'cb'; },
-    editCb(c) { const o = N(c.opening); this.cbf = { ...c, openingAmount: o ? Math.abs(o) : '', openingSide: o < 0 ? 'له' : 'عليه' }; this.modal = 'cb'; },
+    newCb() { this.cbf = { id: '', name: '', openingAmount: '', openingSide: 'عليه', isDefault: false }; this.modal = 'cb'; },
+    editCb(c) { const o = N(c.opening); this.cbf = { ...c, openingAmount: o ? Math.abs(o) : '', openingSide: o < 0 ? 'له' : 'عليه', isDefault: c.id === this.defaultCb }; this.modal = 'cb'; },
     saveCb() {
       const f = this.cbf;
       if (!f.name.trim()) return this.notify('أدخل اسم الخزنة', 'error');
       const amt = R(Math.abs(N(f.openingAmount)));
       const rec = { id: f.id || rid('CB'), name: f.name.trim(), opening: f.openingSide === 'له' ? -amt : amt };
-      this.run(() => this.commit([{ op: 'set', col: 'cashboxes', rec }]), 'تم الحفظ').then(r => { if (r !== false) this.modal = ''; });
+      const ops = [{ op: 'set', col: 'cashboxes', rec }];
+      if (f.isDefault && rec.id !== this.defaultCb) ops.push({ op: 'meta', patch: { defaultCashbox: rec.id } });
+      this.run(() => this.commit(ops), 'تم الحفظ').then(r => { if (r !== false) this.modal = ''; });
     },
     deleteCb(c) {
       if (this.data.cashboxes.length < 2) return this.notify('يجب وجود خزنة واحدة على الأقل', 'error');
@@ -1077,7 +1088,7 @@ function khordaLite() {
             this.data[c].filter(r => !keep.has(r.id)).forEach(r => ops.push({ op: 'del', col: c, id: r.id }));
             (dump[c] || []).forEach(rec => ops.push({ op: 'set', col: c, rec }));
           });
-          if (dump.meta && dump.meta.name) ops.push({ op: 'meta', patch: { name: dump.meta.name } });
+          if (dump.meta && dump.meta.name) ops.push({ op: 'meta', patch: { name: dump.meta.name, ...(dump.meta.defaultCashbox ? { defaultCashbox: dump.meta.defaultCashbox } : {}) } });
           for (let i = 0; i < ops.length; i += 400) await this.commit(ops.slice(i, i + 400));
         }, 'تم استرجاع النسخة'));
       };

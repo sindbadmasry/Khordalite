@@ -207,3 +207,5 @@ a.btn { text-decoration: none; }
 .btn.bg-in { background: linear-gradient(135deg, #10b981, #047857); color: #fff; }
 .btn.bg-out { background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; }
 .btn.bg-transfer { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #fff; }
+.tag-def { display: inline-block; font-size: 10px; font-weight: 800; color: #92400e; background: #fef3c7; border-radius: 8px; padding: 1px 7px; vertical-align: middle; }
+.ibtn.muted { color: #cbd5e1; }
