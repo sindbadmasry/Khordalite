@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.2.0">
-<script src="config.js?v=2.2.0"></script>
+<link rel="stylesheet" href="app.css?v=2.3.0">
+<script src="config.js?v=2.3.0"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.2.0"></script>
-<script src="app.js?v=2.2.0"></script>
+<script src="store.js?v=2.3.0"></script>
+<script src="app.js?v=2.3.0"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
@@ -169,7 +169,7 @@
         <button class="li" :class="m.type" @click="moveView = m">
           <div class="row between">
             <div class="row wrapf"><span class="chip" :class="'c-' + m.type" x-text="moveLabel(m.type) + ' ' + moveNo(m)"></span>
-              <span class="chip c-mut" x-show="m.accountId" x-text="accName(m.accountId)"></span></div>
+              <span class="chip" :class="m.cash ? 'c-in' : 'c-mut'" x-show="m.accountId || m.cash" x-text="moveParty(m)"></span></div>
             <span class="muted small b" x-text="m.date"></span>
           </div>
           <div class="small b" style="margin-top:6px" x-text="moveSummary(m)"></div>
@@ -212,7 +212,7 @@
           <div class="row between">
             <div class="row wrapf">
               <span class="chip" :class="'c-' + m.type" x-text="moveLabel(m.type) + ' ' + moveNo(m)"></span>
-              <span class="chip c-mut" x-show="m.accountId" x-text="accName(m.accountId)"></span>
+              <span class="chip" :class="m.cash ? 'c-in' : 'c-mut'" x-show="m.accountId || m.cash" x-text="moveParty(m)"></span>
               <span class="chip c-mut" x-show="multiWh" x-text="whName(m.warehouseId) + (m.toWarehouseId ? ' ← ' + whName(m.toWarehouseId) : '')"></span>
             </div>
             <span class="muted small b nowrap" x-text="m.date"></span>
@@ -607,9 +607,18 @@
         <div class="row">
           <select class="inp grow" x-model="mf.accountId">
             <option value="">— بدون —</option>
+            <option value="__cash" :selected="mf.accountId === '__cash'" x-text="'💵 ' + cashLabel(mf.type) + ' (يُدفع فوراً من الخزنة)'"></option>
             <template x-for="a in accountsOf()" :key="a.id"><option :value="a.id" x-text="a.name + ' (' + a.kind + ')'" :selected="a.id === mf.accountId"></option></template>
           </select>
           <button class="ibtn amber" style="width:44px;height:44px" @click="quickAccount({modal: 'move', index: -1}, mf.type === 'in' ? 'ورشة' : 'عميل')"><i class="fa-solid fa-plus"></i></button>
+        </div>
+        <div class="box" style="margin-top:8px;background:#ecfdf5;border-color:#a7f3d0" x-show="mf.accountId === '__cash'">
+          <div class="grid2">
+            <div><label class="lbl">الاسم (اختياري)</label><input class="inp" x-model="mf.cashName" :placeholder="mf.type === 'in' ? 'اسم البائع' : 'اسم المشتري'"></div>
+            <div x-show="multiCb"><label class="lbl" x-text="mf.type === 'in' ? 'تُدفع من خزنة' : 'تدخل خزنة'"></label>
+              <select class="inp" x-model="mf.cashboxId"><template x-for="c in data.cashboxes" :key="c.id"><option :value="c.id" x-text="c.name" :selected="c.id === mf.cashboxId"></option></template></select></div>
+          </div>
+          <p class="tiny b green" style="margin:6px 0 0" x-text="'القيمة ' + fmt(moveValue(mf)) + (mf.type === 'in' ? ' تُسجّل منصرفاً من ' : ' تُسجّل وارداً في ') + cbName(mf.cashboxId) + '، ولا تدخل حساب أي شخص.'"></p>
         </div>
       </div>
 
@@ -639,7 +648,7 @@
           </div>
         </template>
         <div class="row between b" style="margin-top:8px" x-show="moveValue(mf)">
-          <span class="small" x-text="mf.type === 'in' ? 'القيمة (تُضاف لحساب المورد)' : 'القيمة (تُضاف على حساب العميل)'"></span><span x-text="fmt(moveValue(mf))"></span>
+          <span class="small" x-text="mf.accountId === '__cash' ? (mf.type === 'in' ? 'القيمة (تُدفع نقداً من الخزنة)' : 'القيمة (تدخل الخزنة نقداً)') : mf.type === 'in' ? 'القيمة (تُضاف لحساب المورد)' : 'القيمة (تُضاف على حساب العميل)'"></span><span x-text="fmt(moveValue(mf))"></span>
         </div>
       </div>
 
@@ -739,7 +748,8 @@
       <div class="row wrapf">
         <span class="chip c-mut" x-text="moveView.date"></span>
         <span class="chip c-mut" x-show="multiWh || moveView.toWarehouseId" x-text="whName(moveView.warehouseId) + (moveView.toWarehouseId ? ' ← ' + whName(moveView.toWarehouseId) : '')"></span>
-        <span class="chip c-mut" x-show="moveView.accountId" x-text="accName(moveView.accountId)"></span>
+        <span class="chip" :class="moveView.cash ? 'c-in' : 'c-mut'" x-show="moveView.accountId || moveView.cash" x-text="moveParty(moveView)"></span>
+        <span class="chip c-auto" x-show="moveView.cash && multiCb" x-text="cbName(moveView.cashboxId)"></span>
         <span class="chip c-mut" x-show="moveView.vehicle" x-text="moveView.vehicle"></span>
         <span class="chip c-mut" x-text="moveView.user"></span>
         <span class="chip c-auto" x-show="moveView.editedAt">معدّلة</span>
