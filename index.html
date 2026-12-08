@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.3.1">
-<script src="config.js?v=2.3.1"></script>
+<link rel="stylesheet" href="app.css?v=2.4.0">
+<script src="config.js?v=2.4.0"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.3.1"></script>
-<script src="app.js?v=2.3.1"></script>
+<script src="store.js?v=2.4.0"></script>
+<script src="app.js?v=2.4.0"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
@@ -369,6 +369,7 @@
       <button class="menu-item" @click="tab = 'items'"><span class="ic"><i class="fa-solid fa-boxes-stacked"></i></span> الأصناف والعبوات <span class="grow"></span><span class="chip c-mut" x-text="data.items.length"></span></button>
       <button class="menu-item" @click="tab = 'warehouses'"><span class="ic"><i class="fa-solid fa-warehouse"></i></span> المخازن <span class="grow"></span><span class="chip c-mut" x-text="data.warehouses.length"></span></button>
       <button class="menu-item" @click="tab = 'cashboxes'"><span class="ic"><i class="fa-solid fa-vault"></i></span> الخزائن <span class="grow"></span><span class="chip c-mut" x-text="data.cashboxes.length"></span></button>
+      <button class="menu-item" @click="newAccTransfer()"><span class="ic"><i class="fa-solid fa-right-left"></i></span> تحويل مالي بين حسابين</button>
       <button class="menu-item" @click="newEntry()"><span class="ic"><i class="fa-solid fa-scale-balanced"></i></span> تسوية رصيد حساب</button>
       <button class="menu-item" @click="tab = 'settings'"><span class="ic"><i class="fa-solid fa-gear"></i></span> الإعدادات والمستخدمين والنسخ الاحتياطي</button>
       <p class="center tiny muted b mt" x-text="'خردة لايت ' + APP_VERSION"></p>
@@ -812,6 +813,7 @@
             <button class="btn sm" @click="const id = ledger.id; ledger = null; newExpense(id, 'حوافز')">حافز</button>
             <button class="btn sm" @click="const id = ledger.id; ledger = null; newEntry(id, 'عليه', 'خصم')">خصم</button>
           </div>
+          <button class="btn sm" x-show="(byId('accounts', ledger.id) || {}).kind !== 'عامل'" @click="const id = ledger.id; ledger = null; newAccTransfer(id)"><i class="fa-solid fa-right-left"></i> تحويل</button>
           <button class="btn sm" x-show="isAdmin && (byId('accounts', ledger.id) || {}).kind !== 'عامل'" @click="const id = ledger.id; ledger = null; newEntry(id)"><i class="fa-solid fa-scale-balanced"></i> تسوية</button>
         </div>
       </template>
@@ -903,6 +905,33 @@
   </div>
 
   <!-- ================= قيد يدوي ================= -->
+  <!-- ================= تحويل مالي بين حسابين ================= -->
+  <div class="overlay" x-show="modal === 'atransfer' && atf" x-cloak @click.self="modal = ''">
+    <template x-if="atf">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3><i class="fa-solid fa-right-left amber"></i> تحويل مالي بين حسابين</h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <p class="tiny muted b" style="margin:0">مثال: عميل يدفع مبلغاً لمورد مباشرة بدلاً منا، بدون أن يمر على الخزنة.</p>
+      <div><label class="lbl">من حساب (الدافع)</label>
+        <select class="inp" x-model="atf.accountId"><option value="">اختر الحساب</option>
+          <template x-for="a in accountsOf()" :key="a.id"><option :value="a.id" x-text="a.name + ' (' + a.kind + ') — ' + balText(accountBalance(a.id))" :selected="a.id === atf.accountId"></option></template></select></div>
+      <div class="center" style="margin:-4px 0"><button class="ibtn" title="تبديل" @click="[atf.accountId, atf.toAccountId] = [atf.toAccountId, atf.accountId]"><i class="fa-solid fa-arrow-down-up-across-line"></i></button></div>
+      <div><label class="lbl">إلى حساب (المستلم)</label>
+        <select class="inp" x-model="atf.toAccountId"><option value="">اختر الحساب</option>
+          <template x-for="a in accountsOf().filter(a => a.id !== atf.accountId)" :key="a.id"><option :value="a.id" x-text="a.name + ' (' + a.kind + ') — ' + balText(accountBalance(a.id))" :selected="a.id === atf.toAccountId"></option></template></select></div>
+      <div class="grid2">
+        <div><label class="lbl">التاريخ</label><input type="date" class="inp" x-model="atf.date"></div>
+        <div><label class="lbl">المبلغ</label><input class="inp" type="number" inputmode="decimal" min="0" step="any" x-model="atf.amount"></div>
+      </div>
+      <div><label class="lbl">البيان (اختياري)</label><input class="inp" x-model="atf.notes"></div>
+      <div class="box small b" x-show="atf.accountId && atf.toAccountId && N(atf.amount) > 0">
+        <div><span x-text="accName(atf.accountId)"></span>: <span class="rose" x-text="'له ' + fmt(N(atf.amount))"></span></div>
+        <div><span x-text="accName(atf.toAccountId)"></span>: <span class="green" x-text="'عليه ' + fmt(N(atf.amount))"></span></div>
+      </div>
+      <button class="btn pri full" @click="saveAccTransfer()"><i class="fa-solid fa-check"></i> حفظ</button>
+      <button class="btn danger full sm" x-show="atf.id && isAdmin" @click="modal = ''; deleteRecord('entries', atf, 'التحويل')"><i class="fa-solid fa-trash"></i> حذف التحويل</button>
+    </div>
+    </template>
+  </div>
   <div class="overlay" x-show="modal === 'entry' && enf" x-cloak @click.self="modal = ''">
     <template x-if="enf">
     <div class="sheet stack">

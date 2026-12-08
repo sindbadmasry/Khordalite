@@ -4,7 +4,7 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.4.0';
 const PIN_KEY = 'khordalite_pin';
 const CASH = '__cash'; // عميل/مورد نقدي في الحركة
 const LOCK_AFTER_MS = 60000; // يُقفل بعد دقيقة في الخلفية
@@ -52,7 +52,7 @@ function khordaLite() {
     loginForm: { email: '', password: '' },
     setupForm: { company: '', name: '', email: '', password: '', password2: '' },
     cfgText: '',
-    mf: null, ef: null, vf: null, enf: null, tf: null, af: null, itf: null, whf: null, cbf: null, uf: null, prf: null,
+    mf: null, ef: null, vf: null, enf: null, tf: null, atf: null, af: null, itf: null, whf: null, cbf: null, uf: null, prf: null,
     pwf: { old: '', new1: '', new2: '' },
 
     // عرض
@@ -538,6 +538,22 @@ function khordaLite() {
       const rec = { id: f.id || rid('Q'), date: f.date || todayStr(), accountId: f.accountId, side: f.side, amount: R(N(f.amount)), notes: f.notes.trim(), user: f.user || this.me.email, createdAt: f.createdAt || new Date().toISOString() };
       this.run(() => this.commit([{ op: 'set', col: 'entries', rec }]), 'تم حفظ التسوية').then(r => { if (r !== false) this.modal = ''; });
     },
+    // ============ تحويل مالي بين حسابين ============
+    // مثال: العميل يدفع للمورد مباشرة عنا ← المحوِّل له، والمحوَّل إليه عليه
+    newAccTransfer(fromId) {
+      if (this.data.accounts.length < 2) return this.notify('أضف حسابين على الأقل', 'error');
+      this.atf = { id: '', date: todayStr(), accountId: fromId || '', toAccountId: '', amount: '', notes: '' };
+      this.modal = 'atransfer';
+    },
+    editAccTransfer(e) { this.atf = { ...e }; this.modal = 'atransfer'; },
+    saveAccTransfer() {
+      const f = this.atf;
+      if (!f.accountId || !f.toAccountId) return this.notify('اختر الحسابين', 'error');
+      if (f.accountId === f.toAccountId) return this.notify('اختر حسابين مختلفين', 'error');
+      if (N(f.amount) <= 0) return this.notify('أدخل المبلغ', 'error');
+      const rec = { id: f.id || rid('Q'), kind: 'تحويل', date: f.date || todayStr(), accountId: f.accountId, toAccountId: f.toAccountId, side: 'له', amount: R(N(f.amount)), notes: (f.notes || '').trim(), user: f.user || this.me.email, createdAt: f.createdAt || new Date().toISOString() };
+      this.run(() => this.commit([{ op: 'set', col: 'entries', rec }]), 'تم حفظ التحويل').then(r => { if (r !== false) this.modal = ''; });
+    },
     newTransfer() {
       if (!this.multiCb) return this.notify('أضف خزنة ثانية أولاً', 'error');
       this.tf = { id: '', date: todayStr(), from: this.defaultCb, to: (this.data.cashboxes.find(c => c.id !== this.defaultCb) || {}).id, amount: '', notes: '' };
@@ -573,9 +589,15 @@ function khordaLite() {
         date: v.date, desc: 'سند ' + v.type + (v.notes ? ' - ' + v.notes : '') + (this.multiCb ? ' (' + this.cbName(v.cashboxId) + ')' : ''),
         a: v.type === 'صرف' ? N(v.amount) : 0, b: v.type === 'قبض' ? N(v.amount) : 0, ref: { kind: 'voucher', rec: v }
       }));
-      this.data.entries.filter(e => e.accountId === id).forEach(e => rows.push({
-        date: e.date, desc: 'تسوية: ' + e.notes, a: e.side === 'عليه' ? N(e.amount) : 0, b: e.side === 'له' ? N(e.amount) : 0, ref: { kind: 'entry', rec: e }
-      }));
+      this.data.entries.forEach(e => {
+        const note = e.notes ? ' (' + e.notes + ')' : '';
+        if (e.toAccountId) {
+          if (e.accountId === id) rows.push({ date: e.date, desc: 'تحويل إلى ' + this.accName(e.toAccountId) + note, a: 0, b: N(e.amount), ref: { kind: 'atransfer', rec: e } });
+          if (e.toAccountId === id) rows.push({ date: e.date, desc: 'تحويل من ' + this.accName(e.accountId) + note, a: N(e.amount), b: 0, ref: { kind: 'atransfer', rec: e } });
+        } else if (e.accountId === id) rows.push({
+          date: e.date, desc: 'تسوية: ' + e.notes, a: e.side === 'عليه' ? N(e.amount) : 0, b: e.side === 'له' ? N(e.amount) : 0, ref: { kind: 'entry', rec: e }
+        });
+      });
       rows.sort((x, y) => (x.date || '').localeCompare(y.date || ''));
       let bal = 0;
       rows.forEach(r => { bal = R(bal + r.a - r.b); r.balance = bal; });
@@ -636,7 +658,7 @@ function khordaLite() {
     closeAccountModal() { const q = this._quick; this._quick = null; this.modal = q ? q.modal : ''; },
     deleteAccount(a) {
       const used = this.data.moves.some(m => m.accountId === a.id || (m.workers || []).some(w => w.accountId === a.id)) ||
-        ['expenses', 'vouchers', 'entries'].some(c => this.data[c].some(x => x.accountId === a.id));
+        ['expenses', 'vouchers', 'entries'].some(c => this.data[c].some(x => x.accountId === a.id || x.toAccountId === a.id));
       if (used) return this.notify('للحساب حركات، يمكنك إيقافه بدلاً من الحذف', 'error');
       this.deleteRecord('accounts', a, a.name);
     },
@@ -653,6 +675,7 @@ function khordaLite() {
       if (kind === 'expense') this.editExpense(rec);
       if (kind === 'voucher') this.editVoucher(rec);
       if (kind === 'entry') this.editEntry(rec);
+      if (kind === 'atransfer') this.editAccTransfer(rec);
       if (kind === 'transfer') this.deleteRecord('transfers', rec, 'التحويل');
     },
 
@@ -1198,7 +1221,8 @@ function khordaLite() {
       add(mv, 'الحركات');
       add(this.data.expenses.slice().sort((a, b) => a.date.localeCompare(b.date)).map(e => ({ 'التاريخ': e.date, 'التصنيف': e.category, 'البيان': e.description, 'المبلغ': e.amount, 'الحساب': this.accName(e.accountId), 'الدفع': e.cashboxId ? this.cbName(e.cashboxId) : 'على الحساب', 'تلقائي': e.auto ? 'نعم' : '' })), 'المصروفات');
       add(this.data.vouchers.map(v => ({ 'التاريخ': v.date, 'النوع': v.type, 'الحساب': this.accName(v.accountId), 'الخزنة': this.cbName(v.cashboxId), 'المبلغ': v.amount, 'ملاحظات': v.notes })), 'السندات');
-      add(this.data.entries.map(e => ({ 'التاريخ': e.date, 'الحساب': this.accName(e.accountId), 'النوع': e.side, 'المبلغ': e.amount, 'البيان': e.notes })), 'التسويات');
+      add(this.data.entries.filter(e => !e.toAccountId).map(e => ({ 'التاريخ': e.date, 'الحساب': this.accName(e.accountId), 'النوع': e.side, 'المبلغ': e.amount, 'البيان': e.notes })), 'التسويات');
+      add(this.data.entries.filter(e => e.toAccountId).map(e => ({ 'التاريخ': e.date, 'من حساب (له)': this.accName(e.accountId), 'إلى حساب (عليه)': this.accName(e.toAccountId), 'المبلغ': e.amount, 'البيان': e.notes })), 'تحويلات الحسابات');
       add(this.data.accounts.map(a => { const b = this.accountBalance(a.id); return { 'الاسم': a.name, 'النوع': a.kind, 'الهاتف': a.phone, 'عليه': b > 0 ? b : '', 'له': b < 0 ? -b : '' }; }), 'الحسابات');
       add(this.data.cashboxes.map(c => ({ 'الخزنة': c.name, 'الرصيد': this.cashboxBalance(c.id), 'الحالة': this.cbText(this.cashboxBalance(c.id)) })), 'الخزائن');
       wb.Workbook = { Views: [{ RTL: true }] };
