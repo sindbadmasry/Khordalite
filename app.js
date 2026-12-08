@@ -4,7 +4,7 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.3.1';
 const PIN_KEY = 'khordalite_pin';
 const CASH = '__cash'; // عميل/مورد نقدي في الحركة
 const LOCK_AFTER_MS = 60000; // يُقفل بعد دقيقة في الخلفية
@@ -884,12 +884,12 @@ function khordaLite() {
         subtitle: 'حتى ' + todayStr(),
         info: isAcc ? [['النوع', acc.kind], ['الهاتف', acc.phone]] : [],
         cards: [
-          { label: isAcc ? 'إجمالي عليه' : 'إجمالي الوارد (عليه)', value: this.fmt(this.sum(rows, 'a')), color: 'g' },
-          { label: isAcc ? 'إجمالي له' : 'إجمالي المنصرف (له)', value: this.fmt(this.sum(rows, 'b')), color: 'r' },
+          { label: isAcc ? 'إجمالي عليه' : 'إجمالي الوارد', value: this.fmt(this.sum(rows, 'a')), color: 'g' },
+          { label: isAcc ? 'إجمالي له' : 'إجمالي المنصرف', value: this.fmt(this.sum(rows, 'b')), color: 'r' },
           { label: isAcc ? 'الرصيد' : 'رصيد الخزنة', value: isAcc ? this.balText(final) : this.cbText(final), color: 'a' }
         ],
         sections: [{
-          cols: [{ t: 'التاريخ' }, { t: 'البيان' }, { t: isAcc ? 'عليه' : 'وارد (عليه)', num: true }, { t: isAcc ? 'له' : 'منصرف (له)', num: true }, { t: 'الرصيد', num: true }],
+          cols: [{ t: 'التاريخ' }, { t: 'البيان' }, { t: isAcc ? 'عليه' : 'وارد', num: true }, { t: isAcc ? 'له' : 'منصرف', num: true }, { t: 'الرصيد', num: true }],
           rows: rows.map(r => [r.date || 'سابق', r.desc, { v: r.a ? this.fmt(r.a) : '', c: 'g' }, { v: r.b ? this.fmt(r.b) : '', c: 'r' }, isAcc ? this.balCell(r.balance) : this.cbCell(r.balance)]),
           foot: ['', { v: 'الإجمالي', bold: true }, { v: this.fmt(this.sum(rows, 'a')), c: 'g', bold: true }, { v: this.fmt(this.sum(rows, 'b')), c: 'r', bold: true }, isAcc ? this.balCell(final) : this.cbCell(final)]
         }]

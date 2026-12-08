@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.3.0">
-<script src="config.js?v=2.3.0"></script>
+<link rel="stylesheet" href="app.css?v=2.3.1">
+<script src="config.js?v=2.3.1"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.3.0"></script>
-<script src="app.js?v=2.3.0"></script>
+<script src="store.js?v=2.3.1"></script>
+<script src="app.js?v=2.3.1"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
@@ -818,7 +818,7 @@
       <div class="stat st-amb row between" style="text-align:right" x-show="ledger.kind === 'cashbox'"><div class="l">رصيد الخزنة</div><div class="v" :class="balClass(cashboxBalance(ledger.id))" x-text="cbText(cashboxBalance(ledger.id))"></div></div>
       <div class="card" style="padding:8px">
         <table class="tbl">
-          <thead><tr><th>التاريخ</th><th>البيان</th><th class="num" x-text="ledger.kind === 'account' ? 'عليه' : 'وارد (عليه)'"></th><th class="num" x-text="ledger.kind === 'account' ? 'له' : 'منصرف (له)'"></th><th class="num">الرصيد</th></tr></thead>
+          <thead><tr><th>التاريخ</th><th>البيان</th><th class="num" x-text="ledger.kind === 'account' ? 'عليه' : 'وارد'"></th><th class="num" x-text="ledger.kind === 'account' ? 'له' : 'منصرف'"></th><th class="num">الرصيد</th></tr></thead>
           <tbody><template x-for="(r, i) in ledgerRows.slice().reverse()" :key="i">
             <tr @click="ledgerEdit(r)" :style="r.ref && isAdmin ? 'cursor:pointer' : ''">
               <td class="tiny nowrap" x-text="r.date || 'سابق'"></td>
