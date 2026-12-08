@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.4.0">
-<script src="config.js?v=2.4.0"></script>
+<link rel="stylesheet" href="app.css?v=2.4.1">
+<script src="config.js?v=2.4.1"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.4.0"></script>
-<script src="app.js?v=2.4.0"></script>
+<script src="store.js?v=2.4.1"></script>
+<script src="app.js?v=2.4.1"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
@@ -125,14 +125,15 @@
         <button class="big-btn bg-out" @click="newMove('out')"><i class="fa-solid fa-truck-fast"></i>بيع</button>
         <button class="big-btn bg-tr" @click="newMove('transfer')"><i class="fa-solid fa-right-left"></i>نقل</button>
       </div>
-      <div class="grid3 mt">
-        <button class="btn" @click="newExpense()"><i class="fa-solid fa-receipt rose"></i> مصروف</button>
+      <div class="grid2 mt">
         <button class="btn" @click="newVoucher('قبض')"><i class="fa-solid fa-arrow-down green"></i> قبض</button>
         <button class="btn" @click="newVoucher('صرف')"><i class="fa-solid fa-arrow-up rose"></i> صرف</button>
+        <button class="btn" @click="newExpense()"><i class="fa-solid fa-receipt rose"></i> مصروف</button>
+        <button class="btn" @click="newAccTransfer()"><i class="fa-solid fa-right-left amber"></i> تحويل بين حسابين</button>
       </div>
 
       <div class="grid3 mt">
-        <button class="stat st-amb" @click="tab = 'money'"><div class="v" :class="balClass(cashTotal)" x-text="balText(cashTotal)"></div><div class="l">أرصدة الخزائن (المديرين)</div></button>
+        <button class="stat st-amb" @click="tab = 'money'"><div class="v" :class="balClass(cashTotal)" x-text="Math.abs(cashTotal) < 0.005 ? '0' : balText(cashTotal)"></div><div class="l">أرصدة الخزائن (المديرين)</div></button>
         <button class="stat st-in" @click="tab = 'accounts'; accFilter.bal = 'debt'"><div class="v" x-text="fmt(totals.receivable)"></div><div class="l">مستحقات لنا</div></button>
         <button class="stat st-exp" @click="tab = 'accounts'; accFilter.bal = 'credit'"><div class="v" x-text="fmt(totals.payable)"></div><div class="l">مستحقات علينا</div></button>
       </div>
