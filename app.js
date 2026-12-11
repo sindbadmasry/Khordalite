@@ -4,8 +4,11 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.4.1';
+const APP_VERSION = '2.5.0';
 const PIN_KEY = 'khordalite_pin';
+// تاريخ داخل نص عربي: نعزله حتى لا تنقلب أجزاؤه
+function ltrd(d) { return d ? '\u2066' + d + '\u2069' : ''; }
+function fixDates(t) { return String(t || '').replace(/(^|[^\u2066\d])(\d{4}-\d{2}-\d{2})(?!\u2069)/g, (m, p, d) => p + ltrd(d)); }
 const CASH = '__cash'; // عميل/مورد نقدي في الحركة
 const LOCK_AFTER_MS = 60000; // يُقفل بعد دقيقة في الخلفية
 const ACCOUNT_KINDS = ['عميل', 'مورد', 'ورشة', 'عامل'];
@@ -58,6 +61,7 @@ function khordaLite() {
     // عرض
     moveView: null,
     ledger: null,          // { kind: 'account' | 'cashbox', id }
+    lr: { from: '', to: '' }, // فترة الكشف (مشتركة بين كل الكشوف)
     stockWh: '',
     accFilter: { kind: '', q: '', bal: '' },
     moveFilter: { type: '', q: '', from: '', to: '', wh: '' },
@@ -663,9 +667,34 @@ function khordaLite() {
       this.deleteRecord('accounts', a, a.name);
     },
     openLedger(kind, id) { this.ledger = { kind, id }; },
+    // فلتر الكشف: ما قبل "من" يُجمع في سطر رصيد سابق، وما بعد "إلى" لا يظهر
     get ledgerRows() {
       if (!this.ledger) return [];
-      return this.ledger.kind === 'account' ? this.accountRows(this.ledger.id) : this.cashboxRows(this.ledger.id);
+      const L = { ...this.ledger, ...this.lr };
+      const all = L.kind === 'account' ? this.accountRows(L.id) : this.cashboxRows(L.id);
+      if (!L.from && !L.to) return all;
+      const before = L.from ? all.filter(r => !r.date || r.date < L.from) : all.filter(r => !r.date);
+      const inside = all.filter(r => r.date && (!L.from || r.date >= L.from) && (!L.to || r.date <= L.to));
+      const rows = [];
+      if (before.length) {
+        const bal = before[before.length - 1].balance;
+        if (Math.abs(bal) >= 0.005) rows.push({ date: '', desc: L.from ? 'رصيد سابق قبل ' + ltrd(L.from) : 'رصيد سابق', a: bal > 0 ? bal : 0, b: bal < 0 ? -bal : 0, balance: bal });
+      }
+      return rows.concat(inside);
+    },
+    get ledgerFinal() { const r = this.ledgerRows; return r.length ? r[r.length - 1].balance : 0; },
+    get ledgerRangeText() {
+      const L = this.lr;
+      if (L.from && L.to) return 'من ' + ltrd(L.from) + ' إلى ' + ltrd(L.to);
+      if (L.from) return 'من ' + ltrd(L.from) + ' حتى ' + ltrd(todayStr());
+      return 'حتى ' + ltrd(L.to || todayStr());
+    },
+    ledgerPreset(p) {
+      const L = this.lr, d = new Date(), t = todayStr();
+      const ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      if (p === 'month') { L.from = ym + '-01'; L.to = t; }
+      if (p === 'year') { L.from = d.getFullYear() + '-01-01'; L.to = t; }
+      if (p === 'all') { L.from = ''; L.to = ''; }
     },
     ledgerEdit(r) {
       if (!r.ref || !this.isAdmin) return;
@@ -900,11 +929,11 @@ function khordaLite() {
     balCell(b) { return { v: this.balText(b), c: Math.abs(b) < 0.005 ? '' : b > 0 ? 'g' : 'r', bold: true }; },
     printLedger(mode) {
       const L = this.ledger, rows = this.ledgerRows, isAcc = L.kind === 'account';
-      const final = rows.length ? rows[rows.length - 1].balance : 0;
+      const final = this.ledgerFinal;
       const acc = isAcc ? this.byId('accounts', L.id) || {} : {};
       return this.printDoc(mode, {
         title: isAcc ? 'كشف حساب: ' + acc.name : 'كشف خزنة: ' + this.cbName(L.id),
-        subtitle: 'حتى ' + todayStr(),
+        subtitle: this.ledgerRangeText,
         info: isAcc ? [['النوع', acc.kind], ['الهاتف', acc.phone]] : [],
         cards: [
           { label: isAcc ? 'إجمالي عليه' : 'إجمالي الوارد', value: this.fmt(this.sum(rows, 'a')), color: 'g' },
@@ -913,7 +942,7 @@ function khordaLite() {
         ],
         sections: [{
           cols: [{ t: 'التاريخ' }, { t: 'البيان' }, { t: isAcc ? 'عليه' : 'وارد', num: true }, { t: isAcc ? 'له' : 'منصرف', num: true }, { t: 'الرصيد', num: true }],
-          rows: rows.map(r => [r.date || 'سابق', r.desc, { v: r.a ? this.fmt(r.a) : '', c: 'g' }, { v: r.b ? this.fmt(r.b) : '', c: 'r' }, isAcc ? this.balCell(r.balance) : this.cbCell(r.balance)]),
+          rows: rows.map(r => [r.date || 'سابق', fixDates(r.desc), { v: r.a ? this.fmt(r.a) : '', c: 'g' }, { v: r.b ? this.fmt(r.b) : '', c: 'r' }, isAcc ? this.balCell(r.balance) : this.cbCell(r.balance)]),
           foot: ['', { v: 'الإجمالي', bold: true }, { v: this.fmt(this.sum(rows, 'a')), c: 'g', bold: true }, { v: this.fmt(this.sum(rows, 'b')), c: 'r', bold: true }, isAcc ? this.balCell(final) : this.cbCell(final)]
         }]
       });
