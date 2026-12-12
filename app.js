@@ -4,8 +4,16 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.6.0';
 const PIN_KEY = 'khordalite_pin';
+// نسخة عادية من سجل (بدون Proxy) ومقارنة ثابتة الترتيب
+function plain(o) { return o == null ? null : JSON.parse(JSON.stringify(o)); }
+function stableStr(o) {
+  if (o === undefined) return 'null';
+  if (o === null || typeof o !== 'object') return JSON.stringify(o);
+  if (Array.isArray(o)) return '[' + o.map(stableStr).join(',') + ']';
+  return '{' + Object.keys(o).filter(k => o[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + stableStr(o[k])).join(',') + '}';
+}
 // تاريخ داخل نص عربي: نعزله حتى لا تنقلب أجزاؤه
 function ltrd(d) { return d ? '\u2066' + d + '\u2069' : ''; }
 function fixDates(t) { return String(t || '').replace(/(^|[^\u2066\d])(\d{4}-\d{2}-\d{2})(?!\u2069)/g, (m, p, d) => p + ltrd(d)); }
@@ -42,7 +50,9 @@ function khordaLite() {
     authReady: false,
     ready: false,
     online: navigator.onLine,
-    data: { warehouses: [], cashboxes: [], items: [], accounts: [], moves: [], expenses: [], vouchers: [], entries: [], transfers: [], members: [] },
+    data: { warehouses: [], cashboxes: [], items: [], accounts: [], moves: [], expenses: [], vouchers: [], entries: [], transfers: [], members: [], logs: [] },
+    logsError: '',
+    logFilter: { action: '', type: '', user: '', from: '', to: '', q: '' }, logLimit: 100, logOpen: '',
     meta: {},
     tab: 'home',
     busy: false,
@@ -101,6 +111,8 @@ function khordaLite() {
       this.ready = false;
       this.store.subscribe(m.role === 'admin', (col, rows, allReady) => {
         if (col === 'meta') this.meta = rows || {};
+        else if (col === 'logsError') { this.logsError = rows; return; }
+        else if (col === 'logs') { this.logsError = ''; this.data.logs = rows.filter(l => l.type && Array.isArray(l.changes)); return; }
         else this.data[col] = rows;
         if (col === 'members' && this.me) {
           const mine = rows.find(x => x.uid === this.me.uid);
@@ -148,7 +160,109 @@ function khordaLite() {
         this.busy = false;
       }
     },
-    commit(ops) { return this.store.commit(ops); },
+    // كل حفظ يمر من هنا: يُنفَّذ ثم يُسجَّل في سجل العمليات مع الحالة قبل وبعد (للتراجع)
+    async commit(ops, info) {
+      let log = null;
+      try { log = this.buildLog(ops, info); } catch (e) { console.warn(e); }
+      const r = await this.store.commit(ops);
+      if (log) this.store.log(log);
+      return r;
+    },
+    buildLog(ops, info = {}) {
+      if (!this.me || !this.me.uid) return null;
+      // نفس السجل قد يُحذف ثم يُعاد في العملية نفسها: نحتفظ بحالته الأولى والأخيرة فقط
+      const byKey = new Map();
+      for (const o of ops) {
+        if (o.op === 'meta' || !COLLECTIONS.includes(o.col)) continue;
+        const id = o.op === 'set' ? o.rec.id : o.id, k = o.col + '|' + id;
+        const after = o.op === 'set' ? plain(o.rec) : null;
+        if (byKey.has(k)) { byKey.get(k).after = after; continue; }
+        const cur = this.byId(o.col, id);
+        byKey.set(k, { col: o.col, id, before: cur ? plain(cur) : null, after });
+      }
+      const changes = [...byKey.values()].filter(c => (c.before || c.after) && !(c.before && c.after && stableStr(c.before) === stableStr(c.after)));
+      if (!changes.length) return null;
+      const main = changes.find(c => !(c.col === 'expenses' && (c.after || c.before).moveId)) || changes[0];
+      const rec = main.after || main.before;
+      const action = info.action || (main.before && main.after ? 'edit' : main.after ? 'add' : 'delete');
+      return {
+        id: rid('L'), at: new Date().toISOString(), date: todayStr(),
+        uid: this.me.uid, user: this.me.email || '', userName: this.me.name || '',
+        action, col: main.col, type: info.type || this.logType(main.col, rec), label: info.label || this.logLabel(main.col, rec),
+        count: changes.length, changes, undoOf: info.undoOf || '', undone: false
+      };
+    },
+    logType(col, r) {
+      if (col === 'moves') return this.moveLabel(r.type);
+      if (col === 'expenses') return r.moveId ? 'أجور حركة' : r.category === 'رواتب' ? 'رواتب' : 'مصروف';
+      if (col === 'vouchers') return 'سند ' + r.type;
+      if (col === 'entries') return r.toAccountId ? 'تحويل بين حسابين' : 'تسوية';
+      return { transfers: 'تحويل بين خزائن', accounts: 'حساب', items: 'صنف', warehouses: 'مخزن', cashboxes: 'خزنة' }[col] || col;
+    },
+    logLabel(col, r) {
+      const amt = v => this.fmt(N(v));
+      if (col === 'moves') return this.moveNo(r) + (this.moveParty(r) ? ' - ' + this.moveParty(r) : '') + ': ' + this.moveSummary(r) + (N(r.value) ? ' (' + amt(r.value) + ')' : '');
+      if (col === 'expenses') return r.category + ': ' + r.description + (r.accountId ? ' - ' + this.accName(r.accountId) : '') + ' (' + amt(r.amount) + ')';
+      if (col === 'vouchers') return this.accName(r.accountId) + ' (' + amt(r.amount) + ')' + (r.notes ? ' - ' + r.notes : '');
+      if (col === 'entries') return r.toAccountId ? this.accName(r.accountId) + ' ← ' + this.accName(r.toAccountId) + ' (' + amt(r.amount) + ')' : this.accName(r.accountId) + ': ' + r.side + ' ' + amt(r.amount) + ' - ' + r.notes;
+      if (col === 'transfers') return this.cbName(r.from) + ' ← ' + this.cbName(r.to) + ' (' + amt(r.amount) + ')';
+      if (col === 'accounts') return r.name + ' (' + r.kind + ')';
+      return r.name || r.id;
+    },
+    // ============ سجل العمليات ============
+    logActionText(a) { return { add: 'إضافة', edit: 'تعديل', delete: 'حذف', undo: 'تراجع' }[a] || a; },
+    logActionClass(a) { return { add: 'c-in', edit: 'c-auto', delete: 'c-rose', undo: 'c-mut' }[a] || 'c-mut'; },
+    get logTypes() { return [...new Set(this.data.logs.map(l => l.type))].sort(); },
+    get logUsers() {
+      const m = {};
+      this.data.logs.forEach(l => { m[l.uid] = l.userName || l.user; });
+      return Object.entries(m).map(([uid, name]) => ({ uid, name }));
+    },
+    get filteredLogs() {
+      const f = this.logFilter, q = f.q.trim();
+      return this.data.logs.filter(l => (!f.action || l.action === f.action) && (!f.type || l.type === f.type) && (!f.user || l.uid === f.user) &&
+        this.inRange(l.date || (l.at || '').slice(0, 10), f.from, f.to) && (!q || (l.label || '').includes(q) || (l.type || '').includes(q)))
+        .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    },
+    logTime(l) { const d = new Date(l.at); return isNaN(d) ? '' : l.date + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); },
+    // ما تغيّر في التعديل: أسماء الحقول بالعربي
+    logDiff(c) {
+      if (!c.before || !c.after) return [];
+      const names = { date: 'التاريخ', amount: 'المبلغ', value: 'القيمة', accountId: 'الحساب', toAccountId: 'إلى حساب', cashboxId: 'الخزنة', warehouseId: 'المخزن', toWarehouseId: 'إلى مخزن',
+        notes: 'ملاحظات', description: 'البيان', category: 'التصنيف', lines: 'الأصناف', workers: 'العمال', name: 'الاسم', kind: 'النوع', phone: 'الهاتف', opening: 'رصيد البداية',
+        side: 'الجهة', type: 'النوع', perPack: 'قطع العبوة', inPrice: 'سعر الاستلام', outPrice: 'سعر البيع', active: 'نشط', vehicle: 'السيارة', from: 'من', to: 'إلى', cashName: 'الاسم', cash: 'نقدي', payType: 'نوع الأجر', rate: 'الأجر' };
+      const show = (k, v) => {
+        if (v == null || v === '') return '—';
+        if (['accountId', 'toAccountId'].includes(k)) return this.accName(v);
+        if (['cashboxId', 'from', 'to'].includes(k) && c.col !== 'moves') return this.cbName(v);
+        if (['warehouseId', 'toWarehouseId'].includes(k)) return this.whName(v);
+        if (k === 'lines') return v.map(l => this.itemName(l.itemId) + ' ' + this.fmt(l.packs)).join('، ');
+        if (k === 'workers') return v.map(w => this.accName(w.accountId) + ' ' + this.fmt(w.amount)).join('، ');
+        if (typeof v === 'number') return this.fmt(v);
+        if (typeof v === 'boolean') return v ? 'نعم' : 'لا';
+        return String(v);
+      };
+      const skip = ['createdAt', 'editedAt', 'editedBy', 'user', 'no', 'id'];
+      const keys = [...new Set(Object.keys(c.before).concat(Object.keys(c.after)))].filter(k => !skip.includes(k));
+      return keys.filter(k => stableStr(c.before[k]) !== stableStr(c.after[k]))
+        .map(k => ({ k: names[k] || k, from: show(k, c.before[k]), to: show(k, c.after[k]) }));
+    },
+    logColName(col) { return { moves: 'حركة', expenses: 'مصروف', vouchers: 'سند', entries: 'قيد', transfers: 'تحويل', accounts: 'حساب', items: 'صنف', warehouses: 'مخزن', cashboxes: 'خزنة' }[col] || col; },
+    undoLog(l) {
+      if (!this.isAdmin) return;
+      if (l.undone) return this.notify('تم التراجع عن هذه العملية من قبل', 'error');
+      const later = l.changes.filter(c => {
+        const cur = this.byId(c.col, c.id);
+        return stableStr(cur ? plain(cur) : null) !== stableStr(c.after || null);
+      });
+      const what = { add: 'سيتم حذف ما أُضيف', edit: 'سترجع البيانات كما كانت قبل التعديل', delete: 'سيتم استرجاع ما حُذف', undo: 'سيتم إلغاء التراجع' }[l.action] || '';
+      const warn = later.length ? '\n\nتنبيه: هذه البيانات تغيّرت بعد هذه العملية، والتراجع سيُرجعها لحالتها قبل العملية.' : '';
+      this.ask('التراجع عن ' + this.logActionText(l.action) + ' ' + l.type + ': ' + l.label + '؟\n' + what + '.' + warn, () => this.run(async () => {
+        const ops = l.changes.map(c => c.before ? { op: 'set', col: c.col, rec: c.before } : { op: 'del', col: c.col, id: c.id });
+        await this.commit(ops, { action: 'undo', undoOf: l.id, type: l.type, label: 'تراجع عن ' + this.logActionText(l.action) + ': ' + l.label });
+        await this.store.log({ ...plain(l), undone: true, undoneBy: this.me.email, undoneAt: new Date().toISOString() });
+      }, 'تم التراجع'));
+    },
 
     // ============ الدخول والإعداد ============
     login() {
@@ -755,7 +869,7 @@ function khordaLite() {
         amount: this.payrollGross(r), accountId: r.accountId, cashboxId: f.payNow ? f.cashboxId : '', moveId: '', auto: false,
         user: this.me.email, createdAt: new Date().toISOString()
       } }));
-      this.run(() => this.commit(ops), 'تم تسجيل رواتب ' + rows.length + ' عامل بإجمالي ' + this.fmt(this.payrollTotal)).then(r => { if (r !== false) { this.prf = null; this.tab = 'accounts'; } });
+      this.run(() => this.commit(ops, { type: 'رواتب', label: 'رواتب ' + rows.length + ' عامل بإجمالي ' + this.fmt(this.payrollTotal) }), 'تم تسجيل رواتب ' + rows.length + ' عامل بإجمالي ' + this.fmt(this.payrollTotal)).then(r => { if (r !== false) { this.prf = null; this.tab = 'accounts'; } });
     },
 
     // ============ الأصناف والمخازن والخزائن ============
@@ -1229,7 +1343,7 @@ function khordaLite() {
             (dump[c] || []).forEach(rec => ops.push({ op: 'set', col: c, rec }));
           });
           if (dump.meta && dump.meta.name) ops.push({ op: 'meta', patch: { name: dump.meta.name, ...(dump.meta.defaultCashbox ? { defaultCashbox: dump.meta.defaultCashbox } : {}) } });
-          for (let i = 0; i < ops.length; i += 400) await this.commit(ops.slice(i, i + 400));
+          for (let i = 0; i < ops.length; i += 400) await this.store.commit(ops.slice(i, i + 400));
         }, 'تم استرجاع النسخة'));
       };
       reader.readAsText(file);

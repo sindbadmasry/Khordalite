@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.5.0">
-<script src="config.js?v=2.5.0"></script>
+<link rel="stylesheet" href="app.css?v=2.6.0">
+<script src="config.js?v=2.6.0"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.5.0"></script>
-<script src="app.js?v=2.5.0"></script>
+<script src="store.js?v=2.6.0"></script>
+<script src="app.js?v=2.6.0"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
@@ -372,6 +372,7 @@
       <button class="menu-item" @click="tab = 'cashboxes'"><span class="ic"><i class="fa-solid fa-vault"></i></span> الخزائن <span class="grow"></span><span class="chip c-mut" x-text="data.cashboxes.length"></span></button>
       <button class="menu-item" @click="newAccTransfer()"><span class="ic"><i class="fa-solid fa-right-left"></i></span> تحويل مالي بين حسابين</button>
       <button class="menu-item" @click="newEntry()"><span class="ic"><i class="fa-solid fa-scale-balanced"></i></span> تسوية رصيد حساب</button>
+      <button class="menu-item" x-show="isAdmin" @click="tab = 'logs'"><span class="ic"><i class="fa-solid fa-clock-rotate-left"></i></span> سجل العمليات <span class="grow"></span><span class="chip c-rose" x-show="data.logs.filter(l => l.action === 'delete' && !l.undone).length" x-text="data.logs.filter(l => l.action === 'delete' && !l.undone).length + ' محذوف'"></span></button>
       <button class="menu-item" @click="tab = 'settings'"><span class="ic"><i class="fa-solid fa-gear"></i></span> الإعدادات والمستخدمين والنسخ الاحتياطي</button>
       <p class="center tiny muted b mt" x-text="'خردة لايت ' + APP_VERSION"></p>
     </section>
@@ -426,6 +427,64 @@
         </div>
       </template>
       <p class="tiny muted b mt" x-show="isAdmin && data.cashboxes.length > 1"><i class="fa-solid fa-star amber"></i> اضغط النجمة لاختيار الخزنة الافتراضية</p>
+    </section>
+
+    <!-- ===== سجل العمليات ===== -->
+    <section x-show="tab === 'logs' && isAdmin">
+      <h2 class="sec" style="margin-top:4px"><button class="ibtn" @click="tab = 'more'"><i class="fa-solid fa-arrow-right"></i></button> سجل العمليات</h2>
+      <div class="box amb small b" x-show="logsError">تعذّرت قراءة السجل. انشر قواعد الأمان الجديدة (ملف firestore.rules) من لوحة Firebase ← Firestore ← Rules ثم Publish.</div>
+      <div class="card stack">
+        <div class="seg">
+          <button :class="logFilter.action === '' && 'on'" @click="logFilter.action = ''">الكل</button>
+          <button :class="logFilter.action === 'add' && 'on'" @click="logFilter.action = 'add'">إضافة</button>
+          <button :class="logFilter.action === 'edit' && 'on'" @click="logFilter.action = 'edit'">تعديل</button>
+          <button :class="logFilter.action === 'delete' && 'on'" @click="logFilter.action = 'delete'">المحذوفة</button>
+          <button :class="logFilter.action === 'undo' && 'on'" @click="logFilter.action = 'undo'">تراجع</button>
+        </div>
+        <div class="grid2">
+          <select class="inp sm" x-model="logFilter.type"><option value="">كل أنواع العمليات</option><template x-for="t in logTypes" :key="t"><option :value="t" x-text="t"></option></template></select>
+          <select class="inp sm" x-model="logFilter.user"><option value="">كل المستخدمين</option><template x-for="u in logUsers" :key="u.uid"><option :value="u.uid" x-text="u.name"></option></template></select>
+        </div>
+        <div class="grid2">
+          <div><label class="lbl">من</label><input type="date" class="inp sm" x-model="logFilter.from"></div>
+          <div><label class="lbl">إلى</label><input type="date" class="inp sm" x-model="logFilter.to"></div>
+        </div>
+        <input class="inp sm" x-model="logFilter.q" placeholder="بحث: رقم، اسم، صنف...">
+      </div>
+      <p class="tiny muted b" x-text="filteredLogs.length + ' عملية'"></p>
+      <template x-for="l in filteredLogs.slice(0, logLimit)" :key="l.id">
+        <div class="card" style="padding:10px 12px;margin-bottom:8px" :style="l.undone ? 'opacity:.6' : ''">
+          <div class="row between">
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              <span class="chip" :class="logActionClass(l.action)" x-text="logActionText(l.action)"></span>
+              <span class="chip c-mut" x-text="l.type"></span>
+              <span class="chip c-mut" x-show="l.undone">تم التراجع عنها</span>
+            </div>
+            <span class="tiny muted b nowrap" x-text="logTime(l)"></span>
+          </div>
+          <div class="small b" style="margin:6px 0 2px" x-text="fixDates(l.label)"></div>
+          <div class="row between">
+            <span class="tiny muted b"><i class="fa-solid fa-user"></i> <span x-text="l.userName || l.user"></span><span x-show="l.count > 1" x-text="' · ' + l.count + ' سجلات'"></span></span>
+            <div class="row" style="gap:6px">
+              <button class="btn sm" x-show="l.action === 'edit' || l.count > 1" @click="logOpen = logOpen === l.id ? '' : l.id">التفاصيل</button>
+              <button class="btn sm" :class="l.action === 'delete' ? 'ok' : ''" x-show="!l.undone" @click="undoLog(l)"><i class="fa-solid fa-rotate-left"></i> <span x-text="l.action === 'delete' ? 'استرجاع' : 'تراجع'"></span></button>
+            </div>
+          </div>
+          <div class="stack" x-show="logOpen === l.id" style="margin-top:8px;border-top:1px dashed var(--line);padding-top:8px">
+            <template x-for="(c, ci) in l.changes" :key="ci">
+              <div class="tiny b">
+                <div><span x-text="logColName(c.col)"></span>: <span x-text="!c.before ? 'إضافة' : !c.after ? 'حذف' : 'تعديل'"></span></div>
+                <template x-for="d in logDiff(c)" :key="d.k">
+                  <div class="muted" style="padding-right:10px">• <span x-text="d.k"></span>: <span class="rose" style="text-decoration:line-through" x-text="d.from"></span> ← <span class="green" x-text="d.to"></span></div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+      <button class="btn full" x-show="filteredLogs.length > logLimit" @click="logLimit += 100">عرض المزيد</button>
+      <div class="empty" x-show="!filteredLogs.length"><i class="fa-solid fa-clock-rotate-left"></i>لا توجد عمليات</div>
+      <p class="tiny muted b center">يبدأ التسجيل من هذا الإصدار. يظهر آخر 1000 عملية.</p>
     </section>
 
     <!-- ===== الجرد ===== -->
@@ -1111,7 +1170,7 @@
 
 <div class="overlay" style="z-index:2000;align-items:center" x-show="confirmBox.show" x-cloak @click.self="confirmBox.show = false">
   <div class="sheet stack" style="border-radius:24px;max-width:400px;margin:16px">
-    <p class="b center" x-text="confirmBox.text"></p>
+    <p class="b center" style="white-space:pre-line" x-text="confirmBox.text"></p>
     <div class="grid2">
       <button class="btn danger" @click="doConfirm()">تأكيد</button>
       <button class="btn" @click="confirmBox.show = false">إلغاء</button>

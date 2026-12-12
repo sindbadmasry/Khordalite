@@ -136,6 +136,20 @@ class FirebaseStore {
       }, onError));
     });
     this.unsubs.push(this.fs.doc('meta/company').onSnapshot(d => onData('meta', d.exists ? d.data() : {}, ready === want.length), onError));
+    // سجل العمليات للمدير فقط (آخر 1000 عملية). خطأ القراءة لا يوقف البرنامج (مثلاً قواعد الأمان القديمة)
+    if (isAdmin) {
+      this.unsubs.push(this.fs.collection('logs').orderBy('at', 'desc').limit(1000).onSnapshot(snap => {
+        onData('logs', snap.docs.map(d => ({ ...d.data(), id: d.id })), false);
+      }, e => onData('logsError', e.message || String(e), false)));
+    }
+  }
+  // يُكتب منفصلاً حتى لا يمنع فشلُه حفظَ العملية نفسها
+  async log(rec) {
+    try {
+      const p = this.fs.doc('logs/' + rec.id).set(JSON.parse(JSON.stringify(rec)));
+      if (!navigator.onLine) { p.catch(() => {}); return; }
+      await p;
+    } catch (e) { console.warn('log failed', e); }
   }
   stop() {
     this.unsubs.forEach(u => u());
@@ -177,6 +191,15 @@ class LocalStore {
     try { this.db = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); } catch (e) { this.db = null; }
     if (!this.db) this.db = { meta: null, members: [] };
     COLLECTIONS.forEach(c => { this.db[c] = this.db[c] || []; });
+    this.db.logs = this.db.logs || [];
+  }
+  async log(rec) {
+    const i = this.db.logs.findIndex(x => x.id === rec.id);
+    const r = JSON.parse(JSON.stringify(rec));
+    if (i >= 0) this.db.logs[i] = r; else this.db.logs.push(r);
+    if (this.db.logs.length > 1000) this.db.logs = this.db.logs.slice(-1000);
+    this.persist();
+    this.emit('logs');
   }
   persist() { localStorage.setItem(LOCAL_KEY, JSON.stringify(this.db)); }
   currentMember() {
@@ -234,12 +257,14 @@ class LocalStore {
     this.isAdmin = isAdmin;
     COLLECTIONS.forEach(c => onData(c, this.db[c].map(r => ({ ...r })), false));
     if (isAdmin) onData('members', this.db.members.map(({ pass, ...m }) => m), false);
+    if (isAdmin) onData('logs', this.db.logs.map(r => ({ ...r })), false);
     onData('meta', { ...(this.db.meta || {}) }, true);
   }
   emit(col) {
     if (!this.onData) return;
     if (col === 'members') { if (this.isAdmin) this.onData('members', this.db.members.map(({ pass, ...m }) => m), true); return; }
     if (col === 'meta') return this.onData('meta', { ...this.db.meta }, true);
+    if (col === 'logs') { if (this.isAdmin) this.onData('logs', this.db.logs.map(r => ({ ...r })), true); return; }
     this.onData(col, this.db[col].map(r => ({ ...r })), true);
   }
   stop() { this.onData = null; }

@@ -26,6 +26,13 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // سجل العمليات: يضيفه أي عضو، ويقرؤه المدير، ولا يُحذف
+    match /logs/{id} {
+      allow read: if isAdmin();
+      allow create: if isMember() && request.resource.data.uid == request.auth.uid;
+      allow update: if isAdmin();
+    }
+
     match /{col}/{id} {
       function dataCol() {
         return col in ['warehouses', 'cashboxes', 'items', 'accounts', 'moves', 'expenses', 'vouchers', 'entries', 'transfers'];
