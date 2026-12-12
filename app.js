@@ -4,7 +4,7 @@
  * - أجور النقل والتحميل في الحركة تُسجَّل مصروفات تلقائياً على حساب العامل.
  * - الحسابات: عملاء، موردين، ورش، عمال — كشف حساب عليه / له، سندات قبض وصرف، قيود يدوية، رواتب.
  */
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.6.1';
 const PIN_KEY = 'khordalite_pin';
 // نسخة عادية من سجل (بدون Proxy) ومقارنة ثابتة الترتيب
 function plain(o) { return o == null ? null : JSON.parse(JSON.stringify(o)); }

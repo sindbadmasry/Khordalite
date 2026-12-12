@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.6.0">
-<script src="config.js?v=2.6.0"></script>
+<link rel="stylesheet" href="app.css?v=2.6.1">
+<script src="config.js?v=2.6.1"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.6.0"></script>
-<script src="app.js?v=2.6.0"></script>
+<script src="store.js?v=2.6.1"></script>
+<script src="app.js?v=2.6.1"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
@@ -484,7 +484,7 @@
       </template>
       <button class="btn full" x-show="filteredLogs.length > logLimit" @click="logLimit += 100">عرض المزيد</button>
       <div class="empty" x-show="!filteredLogs.length"><i class="fa-solid fa-clock-rotate-left"></i>لا توجد عمليات</div>
-      <p class="tiny muted b center">يبدأ التسجيل من هذا الإصدار. يظهر آخر 1000 عملية.</p>
+      <p class="tiny muted b center">يحتفظ السجل بآخر 100 عملية فقط، والأقدم يُحذف تلقائياً.</p>
     </section>
 
     <!-- ===== الجرد ===== -->

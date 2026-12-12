@@ -3,6 +3,7 @@
  *  - local: تجريبي على الجهاز فقط (localStorage) عند عدم إدخال إعدادات Firebase.
  * شركة واحدة لكل مشروع Firebase.
  */
+const LOG_KEEP = 100; // عدد العمليات المحفوظة في السجل
 const COLLECTIONS = ['warehouses', 'cashboxes', 'items', 'accounts', 'moves', 'expenses', 'vouchers', 'entries', 'transfers'];
 const FB_CONFIG_KEY = 'khordalite_fb_config';
 
@@ -136,12 +137,30 @@ class FirebaseStore {
       }, onError));
     });
     this.unsubs.push(this.fs.doc('meta/company').onSnapshot(d => onData('meta', d.exists ? d.data() : {}, ready === want.length), onError));
-    // سجل العمليات للمدير فقط (آخر 1000 عملية). خطأ القراءة لا يوقف البرنامج (مثلاً قواعد الأمان القديمة)
+    // سجل العمليات للمدير فقط (آخر LOG_KEEP عملية). خطأ القراءة لا يوقف البرنامج (مثلاً قواعد الأمان القديمة)
     if (isAdmin) {
-      this.unsubs.push(this.fs.collection('logs').orderBy('at', 'desc').limit(1000).onSnapshot(snap => {
+      this.unsubs.push(this.fs.collection('logs').orderBy('at', 'desc').limit(LOG_KEEP).onSnapshot(snap => {
         onData('logs', snap.docs.map(d => ({ ...d.data(), id: d.id })), false);
+        if (snap.size >= LOG_KEEP) this.pruneLogs();
       }, e => onData('logsError', e.message || String(e), false)));
     }
+  }
+  // حذف ما هو أقدم من آخر LOG_KEEP عملية (يقوم به جهاز المدير بعد ثوانٍ من آخر تغيير)
+  pruneLogs() {
+    clearTimeout(this._pruneT);
+    this._pruneT = setTimeout(() => this._prune(), 3000);
+  }
+  async _prune() {
+    if (!navigator.onLine) return;
+    try {
+      const keep = await this.fs.collection('logs').orderBy('at', 'desc').limit(LOG_KEEP).get();
+      if (keep.size < LOG_KEEP) return;
+      const old = await this.fs.collection('logs').orderBy('at', 'desc').startAfter(keep.docs[keep.docs.length - 1]).limit(400).get();
+      if (old.empty) return;
+      const b = this.fs.batch();
+      old.docs.forEach(d => b.delete(d.ref));
+      await b.commit();
+    } catch (e) { console.warn('prune logs failed', e); }
   }
   // يُكتب منفصلاً حتى لا يمنع فشلُه حفظَ العملية نفسها
   async log(rec) {
@@ -197,7 +216,8 @@ class LocalStore {
     const i = this.db.logs.findIndex(x => x.id === rec.id);
     const r = JSON.parse(JSON.stringify(rec));
     if (i >= 0) this.db.logs[i] = r; else this.db.logs.push(r);
-    if (this.db.logs.length > 1000) this.db.logs = this.db.logs.slice(-1000);
+    this.db.logs.sort((x, y) => (x.at || '').localeCompare(y.at || ''));
+    if (this.db.logs.length > LOG_KEEP) this.db.logs = this.db.logs.slice(-LOG_KEEP);
     this.persist();
     this.emit('logs');
   }
