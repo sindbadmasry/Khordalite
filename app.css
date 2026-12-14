@@ -222,3 +222,11 @@ a.btn { text-decoration: none; }
 .keypad button { width: 72px; height: 72px; border-radius: 50%; background: #fff; font-size: 26px; font-weight: 800; color: #0f172a; box-shadow: 0 2px 8px rgba(15,23,42,.08); }
 .keypad button:active { background: #fde68a; }
 .keypad button.blank { visibility: hidden; }
+
+/* معاملة سريعة */
+.quick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.quick-btn { padding: 12px 8px; border-radius: 14px; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1.5px dashed; }
+.quick-btn.q-in { background: #ecfdf5; color: #047857; border-color: #6ee7b7; }
+.quick-btn.q-out { background: #fff1f2; color: #be123c; border-color: #fda4af; }
+.quick-btn i { color: #d97706; }
+.btn.q-save-out { background: #e11d48; color: #fff; }

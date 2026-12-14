@@ -13,14 +13,14 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="vendor/cairo/cairo.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="app.css?v=2.6.1">
-<script src="config.js?v=2.6.1"></script>
+<link rel="stylesheet" href="app.css?v=2.7.0">
+<script src="config.js?v=2.7.0"></script>
 <script src="vendor/firebase/firebase-app-compat.js"></script>
 <script src="vendor/firebase/firebase-auth-compat.js"></script>
 <script src="vendor/firebase/firebase-firestore-compat.js"></script>
 <script src="vendor/xlsx.full.min.js" defer></script>
-<script src="store.js?v=2.6.1"></script>
-<script src="app.js?v=2.6.1"></script>
+<script src="store.js?v=2.7.0"></script>
+<script src="app.js?v=2.7.0"></script>
 <script defer src="vendor/alpine.min.js"></script>
 </head>
 <body x-data="khordaLite()" x-init="init()" @keydown.window="pinKeyboard($event)">
@@ -124,6 +124,10 @@
         <button class="big-btn bg-in" @click="newMove('in')"><i class="fa-solid fa-truck-ramp-box"></i>استلام</button>
         <button class="big-btn bg-out" @click="newMove('out')"><i class="fa-solid fa-truck-fast"></i>بيع</button>
         <button class="big-btn bg-tr" @click="newMove('transfer')"><i class="fa-solid fa-right-left"></i>نقل</button>
+      </div>
+      <div class="quick-row mt">
+        <button class="quick-btn q-in" @click="newQuick('in')"><i class="fa-solid fa-bolt"></i> معاملة سريعة <b>داخل</b></button>
+        <button class="quick-btn q-out" @click="newQuick('out')"><i class="fa-solid fa-bolt"></i> معاملة سريعة <b>خارج</b></button>
       </div>
       <div class="grid2 mt">
         <button class="btn" @click="newVoucher('قبض')"><i class="fa-solid fa-arrow-down green"></i> قبض</button>
@@ -544,6 +548,10 @@
         <div class="stat st-exp"><div class="v" x-text="fmt(report.expTotal)"></div><div class="l">المصروفات</div></div>
         <div class="stat st-amb"><div class="v" x-text="fmt(report.received) + ' / ' + fmt(report.paid + report.cashExp)"></div><div class="l">مقبوضات / مدفوعات</div></div>
       </div>
+      <div class="grid2 mt">
+        <div class="stat st-in"><div class="v" x-text="fmt(report.quickIn)"></div><div class="l">معاملات سريعة: داخل</div></div>
+        <div class="stat st-exp"><div class="v" x-text="fmt(report.quickOut)"></div><div class="l">معاملات سريعة: خارج</div></div>
+      </div>
 
       <h2 class="sec">حركة الأصناف</h2>
       <div class="card">
@@ -578,6 +586,18 @@
       <div class="card">
         <table class="tbl"><tbody><template x-for="r in report.byWorker" :key="r.name"><tr><td><span x-text="r.name"></span> <span class="tiny muted" x-text="r.kind"></span></td><td class="num rose" x-text="fmt(r.v)"></td></tr></template></tbody></table>
         <div class="empty" x-show="!report.byWorker.length">لا يوجد</div>
+      </div>
+      <h2 class="sec">المعاملات السريعة</h2>
+      <div class="card">
+        <table class="tbl">
+          <thead><tr><th>التاريخ</th><th>ملاحظة</th><th class="num">داخل</th><th class="num">خارج</th></tr></thead>
+          <tbody><template x-for="v in report.quick" :key="v.id">
+            <tr @click="isAdmin && editQuick(v)" :style="isAdmin ? 'cursor:pointer' : ''"><td class="tiny nowrap" x-text="v.date"></td><td class="small" x-text="v.notes || '—'"></td>
+              <td class="num green" x-text="v.type === 'قبض' ? fmt(v.amount) : ''"></td><td class="num rose" x-text="v.type === 'صرف' ? fmt(v.amount) : ''"></td></tr>
+          </template></tbody>
+          <tfoot x-show="report.quick.length"><tr><td></td><td class="b">الإجمالي</td><td class="num green b" x-text="fmt(report.quickIn)"></td><td class="num rose b" x-text="fmt(report.quickOut)"></td></tr></tfoot>
+        </table>
+        <div class="empty" x-show="!report.quick.length">لا توجد معاملات سريعة في هذه الفترة</div>
       </div>
       <div class="grid3 mt">
         <button class="btn pri" @click="printReport()"><i class="fa-solid fa-print"></i> طباعة</button>
@@ -976,6 +996,29 @@
   </div>
 
   <!-- ================= قيد يدوي ================= -->
+  <!-- ================= معاملة سريعة ================= -->
+  <div class="overlay" x-show="modal === 'quick' && qf" x-cloak @click.self="modal = ''">
+    <template x-if="qf">
+    <div class="sheet stack">
+      <div class="sheet-h"><h3><i class="fa-solid fa-bolt amber"></i> معاملة سريعة</h3><button class="ibtn" @click="modal = ''"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="seg">
+        <button :class="qf.dir === 'in' && 'on'" @click="qf.dir = 'in'"><i class="fa-solid fa-arrow-down green"></i> دخل الخزنة</button>
+        <button :class="qf.dir === 'out' && 'on'" @click="qf.dir = 'out'"><i class="fa-solid fa-arrow-up rose"></i> خرج من الخزنة</button>
+      </div>
+      <div><label class="lbl">المبلغ</label>
+        <input id="quickAmount" class="inp" style="font-size:26px;font-weight:900;text-align:center" type="number" inputmode="decimal" min="0" step="any" x-model="qf.amount" @keydown.enter="saveQuick()"></div>
+      <div class="grid2">
+        <div><label class="lbl">التاريخ</label><input type="date" class="inp" x-model="qf.date"></div>
+        <div x-show="multiCb"><label class="lbl">الخزنة</label>
+          <select class="inp" x-model="qf.cashboxId"><template x-for="c in data.cashboxes" :key="c.id"><option :value="c.id" x-text="c.name" :selected="c.id === qf.cashboxId"></option></template></select></div>
+      </div>
+      <div><label class="lbl">ملاحظة (اختياري)</label><input class="inp" x-model="qf.notes" @keydown.enter="saveQuick()"></div>
+      <p class="tiny muted b" style="margin:0">تؤثر على الخزنة فقط، بدون حساب أو صنف.</p>
+      <button class="btn full" :class="qf.dir === 'in' ? 'ok' : 'q-save-out'" style="font-size:16px" @click="saveQuick()"><i class="fa-solid fa-check"></i> <span x-text="qf.dir === 'in' ? 'حفظ: دخل الخزنة' : 'حفظ: خرج من الخزنة'"></span></button>
+      <button class="btn danger full sm" x-show="qf.id && isAdmin" @click="modal = ''; deleteRecord('vouchers', qf, 'المعاملة السريعة')"><i class="fa-solid fa-trash"></i> حذف</button>
+    </div>
+    </template>
+  </div>
   <!-- ================= تحويل مالي بين حسابين ================= -->
   <div class="overlay" x-show="modal === 'atransfer' && atf" x-cloak @click.self="modal = ''">
     <template x-if="atf">
